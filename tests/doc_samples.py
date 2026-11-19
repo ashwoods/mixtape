@@ -38,7 +38,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from mixtape.perf import RUST
+import gi
+import pytest
+
+gi.require_version("Gst", "1.0")
+from gi.repository import Gst  # noqa: E402
+
+from mixtape.perf import RUST  # noqa: E402
+from mixtape.player import ensure_init  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 PAGES = [ROOT / "README.md", *sorted((ROOT / "docs").glob("*.md"))]
@@ -202,9 +209,10 @@ def graph(page: str, name: str, *pipelines: str | tuple[str, str], **kw: Any) ->
     return Sample(page, name, f"%% {name}\n", "graph", pipelines=titled, **kw)
 
 
-def on(platform: str, *strings: str) -> tuple[str, ...]:
-    """The strings that only this platform prints."""
-    return strings if sys.platform.startswith(platform) else ()
+def since(version: tuple[int, int], *strings: str) -> tuple[str, ...]:
+    """The strings that GStreamer prints from this (major, minor) on."""
+    ensure_init()
+    return strings if tuple(Gst.version()[:2]) >= version else ()
 
 
 def count(out: str, text: str, n: int) -> None:
@@ -282,9 +290,8 @@ def programs_with_output(blocks: list[Block] = BLOCKS) -> set[tuple[str, str]]:
 # --- running a sample -------------------------------------------------------------------------
 
 
-def skip_reason(sample: Sample) -> str | None:
-    if sample.only and not sys.platform.startswith(sample.only):
-        return f"only on {sample.only}"
+def missing(sample: Sample) -> str | None:
+    """What the sample needs and the machine lacks: a tool or a GStreamer element."""
     for tool in sample.needs:
         if shutil.which(tool) is None:
             return f"needs {tool}"
@@ -293,6 +300,18 @@ def skip_reason(sample: Sample) -> str | None:
         if found.returncode != 0:
             return f"needs the GStreamer element {element}"
     return None
+
+
+def skip_unless_available(sample: Sample) -> None:
+    """Skip the test where the sample cannot run. With MIXTAPE_REQUIRE_ALL=1 (CI) a missing
+    tool or element fails it instead, so a job cannot go green by skipping what it installs;
+    the sample of another platform is skipped still."""
+    if sample.only and not sys.platform.startswith(sample.only):
+        pytest.skip(f"only on {sample.only}")
+    if (reason := missing(sample)) is not None:
+        if os.environ.get("MIXTAPE_REQUIRE_ALL") == "1":
+            pytest.fail(reason, pytrace=False)
+        pytest.skip(reason)
 
 
 # Debug output and tracers inherited from the shell would change what the commands print.

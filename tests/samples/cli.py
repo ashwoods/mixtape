@@ -2,7 +2,7 @@
 
 import re
 
-from tests.doc_samples import Sample, on, run
+from tests.doc_samples import Sample, run, since
 
 PAGE = "cli.md"
 
@@ -116,7 +116,7 @@ SAMPLES: list[Sample] = [
         expect=(
             "Features: gst:latency\n",
             "gst:latency.params",
-            *on("darwin", "gst:latency.flags", "= element"),
+            *since((1, 26), "gst:latency.flags", "= element"),
         ),
     ),
     run(

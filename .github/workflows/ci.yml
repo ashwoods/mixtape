@@ -83,6 +83,8 @@ jobs:
         run: scripts/check
         env:
           MIXTAPE_PYTHON: /usr/bin/python3
+          # a doc sample missing a tool or element fails where all are installed, not skips
+          MIXTAPE_REQUIRE_ALL: ${{ matrix.plugins == 'rs' && '1' || '' }}
 
       - name: The wheel, installed
         timeout-minutes: 5
@@ -112,6 +114,8 @@ jobs:
       - name: ruff, mypy, pytest
         timeout-minutes: 20
         run: scripts/check
+        env:
+          MIXTAPE_REQUIRE_ALL: "1"
 
       - name: The wheel, installed
         timeout-minutes: 5

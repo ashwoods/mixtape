@@ -18,7 +18,7 @@ from tests.doc_samples import (
     shown_block,
     programs_with_output,
     shown_output,
-    skip_reason,
+    skip_unless_available,
 )
 from tests.flaky import Timing, timing
 from tests.graphs import mermaid
@@ -101,9 +101,7 @@ def test_every_block_is_covered() -> None:
     [param(s) for s in SAMPLES if s.kind in ("run", "output")],
 )
 def test_sample(sample: Sample, tmp_path: Path) -> None:
-    reason = skip_reason(sample)
-    if reason:
-        pytest.skip(reason)
+    skip_unless_available(sample)
     shown = shown_block(sample)
     # the page first, strictly: a bound on a number it states holds for the page, not the machine
     for text in sample.expect:
@@ -143,9 +141,7 @@ def test_prints(sample: Sample, tmp_path: Path) -> None:
     assert Counter(shown_output(sample.page, sample.contains)) == Counter(expected), (
         f"{sample.page} must include every section with a `# >` line of {sample.contains}"
     )
-    reason = skip_reason(sample)
-    if reason:
-        pytest.skip(reason)
+    skip_unless_available(sample)
     out, status, timed_out = run_command(sample.command, tmp_path, sample.timeout)
     assert not timed_out and status == 0, f"exit status {status}:\n{out}"
     assert out.splitlines() == expected, f"{sample.contains} prints, not its `# >` lines:\n{out}"
@@ -153,9 +149,7 @@ def test_prints(sample: Sample, tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("sample", [s for s in SAMPLES if s.kind == "graph"], ids=lambda s: s.id)
 def test_graph(sample: Sample) -> None:
-    reason = skip_reason(sample)
-    if reason:
-        pytest.skip(reason)
+    skip_unless_available(sample)
     block = matching(sample)[0]
     made = mermaid(sample.name, sample.pipelines, sample.links, sample.direction)
     assert block.text == made, (

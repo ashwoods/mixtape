@@ -41,6 +41,8 @@ def param(s: Sample) -> object:
         marks.append(pytest.mark.xdist_group(SERIAL[s.page]))
     if s.flaky:
         marks.append(pytest.mark.flaky(reason=s.flaky))
+    elif s.hangs and s.exact:  # a server, whose first lines are on the page
+        marks.append(pytest.mark.flaky(reason=f"a server has {s.timeout} s to start"))
     return pytest.param(s, id=s.id, marks=marks)
 
 

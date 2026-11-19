@@ -136,8 +136,9 @@ class ModelBuilder:
 
     def describe(self) -> PlayerSpec:
         properties = dict(BUILTIN_PROPS)
+        keys = self._host.element_keys()  # one walk for every alias
         for name, alias in self._host._declarations().props.items():
-            element, ps, codec = self.locate(alias.target, exposed=False)
+            element, ps, codec = self.locate(alias.target, exposed=False, keys=keys)
             key = alias.target.rpartition(".")[0]  # what `locate` found it by
             properties[name] = alias.spec(element_prop_spec(element, key, ps, codec))
         for path, (computed, _) in self._computed.items():
@@ -148,7 +149,7 @@ class ModelBuilder:
             commands={name: bound.declared.spec for name, bound in self._commands.items()},
             properties=properties,
             elements={
-                key: describe_element(e, key) for key, e in self._host.exposed_elements().items()
+                key: describe_element(e, key) for key, e in keys.items() if self.is_exposed(e)
             },
             unavailable=self._host.unavailable(),
         )
@@ -249,26 +250,37 @@ class ModelBuilder:
         return self._expose_all or is_user_named(element)
 
     def resolve(
-        self, path: str, access: Literal["read", "write"]
+        self,
+        path: str,
+        access: Literal["read", "write"],
+        keys: dict[str, Gst.Element] | None = None,
     ) -> tuple[Gst.Element, Any, Codec]:
         """Like `locate`, following an alias to its target, which is always exposed. An
         unknown property gets the close ones that can be read or written, as `access` says,
         as its hint."""
         alias = self._host._declarations().props.get(path)
         if alias:
-            return self.locate(alias.target, exposed=False)
+            return self.locate(alias.target, exposed=False, keys=keys)
         try:
-            return self.locate(path)
+            return self.locate(path, keys=keys)
         except UnknownNameError as exc:
             if str(exc) == f"Unknown property {path!r}":  # not ambiguous or not exposed
                 model = self._host.describe().model_dump(mode="json")
                 exc.hint = hints.property_hint(model, path, access)
             raise
 
-    def locate(self, path: str, *, exposed: bool = True) -> tuple[Gst.Element, Any, Codec]:
-        """The element, ParamSpec and codec of an `element.property` path."""
+    def locate(
+        self,
+        path: str,
+        *,
+        exposed: bool = True,
+        keys: dict[str, Gst.Element] | None = None,
+    ) -> tuple[Gst.Element, Any, Codec]:
+        """The element, ParamSpec and codec of an `element.property` path. `keys` is a
+        snapshot of `element_keys()` for a caller that locates many paths in a row."""
         name, _, prop_name = path.rpartition(".")
-        keys = self._host.element_keys()
+        if keys is None:
+            keys = self._host.element_keys()
         element = keys.get(name)
         if element is None and name:
             same = sorted(key for key, e in keys.items() if e.get_name() == name)

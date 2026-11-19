@@ -11,9 +11,10 @@ from ..player import Player
 def read_values(player: Player, paths: Mapping[str, str]) -> dict[str, Any]:
     """`{key: value}` for the `{key: path}` given, leaving out the write-only ones."""
     values: dict[str, Any] = {}
+    keys = player.element_keys()  # one walk of the pipeline for all the reads
     for key, path in paths.items():
         try:
-            values[key] = player.get(path)
+            values[key] = player._get(path, keys)
         except NotReadableError:
             continue  # a write-only property has no value to report
     return values

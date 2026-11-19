@@ -486,11 +486,16 @@ class Player:
     def get(self, path: str) -> Any:
         """Read a property by path: a built-in, a computed property (`feature.name`), an alias
         or `element.property`, as JSON-friendly."""
+        return self._get(path)
+
+    def _get(self, path: str, keys: dict[str, Gst.Element] | None = None) -> Any:
+        """`get`, locating `element.property` in the snapshot `keys` of `element_keys()` when
+        given, for the many reads of one request."""
         if path in BUILTIN_PROPS:
             return self._model.read_builtin(path)
         if (computed := self._model.computed.get(path)) is not None:
             return computed[0].read(computed[1])
-        element, ps, codec = self._model.resolve(path, "read")
+        element, ps, codec = self._model.resolve(path, "read", keys)
         if not ps.flags & GObject.ParamFlags.READABLE:
             raise NotReadableError(f"{path!r} is write-only")
         return codec.read(element.get_property(ps.name))

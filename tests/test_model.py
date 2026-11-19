@@ -259,6 +259,16 @@ async def test_out_of_range_raises_and_keeps_the_old_value(Gst):
 
 
 @pytest.mark.asyncio
+async def test_a_glib_warning_while_setting_raises(Gst):
+    # a URI the element accepts as a string but whose port it passes on as 0 to a child:
+    # GLib reports that child's out of range `port` as a warning, not an exception
+    player = Player.from_description("rtpsrc name=r ! fakesink")
+    await player.set("r.uri", "rtp://127.0.0.1:5004")
+    with pytest.raises(InvalidValueError, match="out of range for property 'port'"):
+        await player.set("r.uri", "x")
+
+
+@pytest.mark.asyncio
 async def test_unknown_unexposed_and_read_only_paths(Gst):
     player = Player.from_description(PIPELINE)
     auto = auto_name(player, "videoconvert")

@@ -278,6 +278,22 @@ async def test_websocket(served: Served) -> None:
 
 
 @pytest.mark.asyncio
+async def test_two_websockets_both_get_a_property_change(served: Served) -> None:
+    async with (
+        websockets.connect(served.ws_url) as first,
+        websockets.connect(served.ws_url) as second,
+    ):
+        await snapshot(first)
+        await snapshot(second)
+        await served.player.set("src.pattern", "ball")
+        events = [
+            (await until(ws, lambda m: m["type"] == "property"))[-1] for ws in (first, second)
+        ]
+        assert events[0] == events[1]
+        assert events[0]["path"] == "src.pattern" and events[0]["value"] == "ball"
+
+
+@pytest.mark.asyncio
 async def test_an_element_added_later_comes_as_a_graph_and_a_model_with_its_values(
     served: Served, Gst: Any
 ) -> None:

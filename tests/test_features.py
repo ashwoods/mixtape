@@ -217,6 +217,43 @@ async def test_a_spawned_task_still_running_is_cancelled_after_detach(Gst: Any) 
 
 
 @pytest.mark.asyncio
+async def test_a_task_spawned_before_attach_fails_is_cancelled_and_setup_raises(Gst: Any) -> None:
+    class Failing(Feat):
+        name = "failing"
+
+        def attach(self, player: Player) -> None:
+            self.task = self.spawn(asyncio.sleep(60))
+            raise RuntimeError("attach broke")
+
+    feature = Failing()
+    player = Player.from_description(PIPELINE, features=[feature])
+    with pytest.raises(RuntimeError, match="attach broke"):
+        player.setup()
+    await asyncio.sleep(0)  # the cancellation lands
+    assert feature.task.cancelled() and feature.player is None
+
+
+@pytest.mark.asyncio
+async def test_a_feature_spawns_again_after_a_teardown(Gst: Any) -> None:
+    ran: list[int] = []
+
+    class Spawning(Feat):
+        name = "spawning"
+
+        def attach(self, player: Player) -> None:
+            async def work(n: int) -> None:
+                ran.append(n)
+
+            self.spawn(work(len(ran)))
+
+    player = Player.from_description(PIPELINE, features=[Spawning()])
+    for expected in ([0], [0, 1]):
+        async with player:
+            await asyncio.sleep(0.05)
+        assert ran == expected
+
+
+@pytest.mark.asyncio
 async def test_prepare_runs_before_gstreamer_is_initialised(
     Gst: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:

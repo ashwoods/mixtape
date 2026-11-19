@@ -82,7 +82,8 @@ new pads, links and caps, without a reload. With the `perf` feature (see
 | `GET /docs` | the OpenAPI documentation, generated from the model |
 | `GET /openapi.json` | the OpenAPI schema it is made from |
 
-`GET /docs` loads Swagger UI from the CDN `cdn.jsdelivr.net`, so it needs the internet.
+`GET /docs` loads Swagger UI from the CDN `cdn.jsdelivr.net`, and `GET /redoc`, the same
+documentation as ReDoc, loads it from the same CDN, so both need the internet.
 `GET /openapi.json` works offline.
 
 Here is a player that plays a live source, started with `--set vol.volume=0.25`, which is

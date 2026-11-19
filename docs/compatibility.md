@@ -61,8 +61,8 @@ Other plugins are needed by one example each: `x264enc` (gst-plugins-ugly) by th
 
 ## The network { #network }
 
-`GET /docs` of the [HTTP API](http.md#rest) loads Swagger UI from the CDN `cdn.jsdelivr.net`,
-so that page needs the internet. `GET /openapi.json` does not. `report.html` and `index.html`
+`GET /docs` and `GET /redoc` of the [HTTP API](http.md#rest) load Swagger UI and ReDoc from the
+CDN `cdn.jsdelivr.net`, so those pages need the internet. `GET /openapi.json` does not. `report.html` and `index.html`
 of [perf](perf-output.md#layout) work offline.
 
 ## Stability { #stability }

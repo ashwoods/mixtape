@@ -4,6 +4,7 @@ import math
 from array import array
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
+from typing import Any
 
 from pydantic import BaseModel
 
@@ -56,6 +57,17 @@ def _round(value: float) -> float:
     return round(value, 3)
 
 
+def _summary(ordered: Sequence[float]) -> dict[str, Any]:
+    """The fields a `Stat` and a `RunStat` share, of sorted values."""
+    return {
+        "n": len(ordered),
+        "mean": _round(math.fsum(ordered) / len(ordered)),
+        "p50": _round(percentile(ordered, 0.5)),
+        "p95": _round(percentile(ordered, 0.95)),
+        "max": _round(ordered[-1]),
+    }
+
+
 def window(samples: Iterable[Sample], start: int, end: int) -> Window:
     """The window from `start` to `end` (ns) of the samples it collected."""
     groups: dict[tuple[str, str], list[Sample]] = defaultdict(list)
@@ -65,11 +77,7 @@ def window(samples: Iterable[Sample], start: int, end: int) -> Window:
     for (metric, subject), group in sorted(groups.items()):
         ordered = sorted(s.value for s in group)
         metrics.setdefault(metric, {})[subject] = Stat(
-            n=len(ordered),
-            mean=_round(math.fsum(ordered) / len(ordered)),
-            p50=_round(percentile(ordered, 0.5)),
-            p95=_round(percentile(ordered, 0.95)),
-            max=_round(ordered[-1]),
+            **_summary(ordered),
             last=_round(max(group, key=lambda s: s.t_ns).value),
         )
     return Window(start=start, end=end, metrics=metrics)
@@ -108,11 +116,6 @@ class Totals:
         for (metric, subject), values in sorted(self._values.items()):
             ordered = sorted(values)
             result.setdefault(metric, {})[subject] = RunStat(
-                n=len(ordered),
-                mean=_round(math.fsum(ordered) / len(ordered)),
-                p50=_round(percentile(ordered, 0.5)),
-                p95=_round(percentile(ordered, 0.95)),
-                p99=_round(percentile(ordered, 0.99)),
-                max=_round(ordered[-1]),
+                **_summary(ordered), p99=_round(percentile(ordered, 0.99))
             )
         return result

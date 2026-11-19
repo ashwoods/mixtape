@@ -88,6 +88,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the web assets and uPlot are in `mixtape/web/`.
 
 ### Fixed
+- `/openapi.json` has the version of mixtape, not `0.1.0`, and documents the error body the
+  server sends (`detail`, `code`, `hint`, `errors` for an invalid value; 403, 404, 409, 422 and
+  500) as one `ErrorBody` schema, instead of FastAPI's `HTTPValidationError`.
 - The REST API reaches an element whose name has a `/` (`volume name=a/b`, sent as `a%2Fb`):
   `/api/elements/{el}` answered 404.
 - A refused value with a NaN or an infinity in it is a 422 `invalid_value`, not a 500: the body

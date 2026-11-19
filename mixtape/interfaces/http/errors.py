@@ -3,6 +3,7 @@
 from typing import Any
 
 from fastapi.encoders import jsonable_encoder
+from pydantic import BaseModel
 
 from ..encoding import jsonable
 from ...exceptions import (
@@ -19,6 +20,37 @@ from ...exceptions import (
 
 INTERNAL_ERROR: dict[str, Any] = {"detail": "Internal error", "code": "internal", "hint": None}
 """The body of an error that is not the player's, a bug: its message is in the server's log."""
+
+
+class ErrorBody(BaseModel):
+    """The JSON body of every error response, as `describe_error` makes it. OpenAPI documents
+    it in place of FastAPI's own `HTTPValidationError`, which this server never sends."""
+
+    detail: str
+    code: str
+    """A stable name of the kind of error: `unknown_name`, `invalid_value`, `forbidden`, …"""
+    hint: str | None
+    """The close names of an unknown one, else null"""
+    errors: list[dict[str, Any]] | None = None
+    """Only for an invalid value: what is wrong, as pydantic reports it"""
+
+
+ERROR_DESCRIPTIONS = {
+    403: "The Host or Origin header is not accepted",
+    404: "An unknown name",
+    409: "The player cannot do it now",
+    422: "An invalid value",
+    500: "An internal error",
+}
+
+
+def error_responses(*statuses: int) -> dict[int | str, dict[str, Any]]:
+    """The OpenAPI `responses` of a route that can fail with `statuses`, besides the 403 of
+    the Host check and the 500 of a bug that any route can have."""
+    return {
+        status: {"model": ErrorBody, "description": ERROR_DESCRIPTIONS[status]}
+        for status in sorted({403, 500, *statuses})
+    }
 
 
 def describe_error(exc: MixTapeError) -> tuple[int, dict[str, Any]]:

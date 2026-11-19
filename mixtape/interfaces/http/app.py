@@ -4,6 +4,7 @@ Every handler is a coroutine on the loop the server runs in, which is the player
 REST arguments are validated by the player, not by FastAPI, so a bad value has one error
 format everywhere; the OpenAPI schema only documents them."""
 
+import importlib.metadata
 import importlib.resources
 import json
 from collections.abc import Awaitable, Callable
@@ -19,7 +20,7 @@ from ...perf.metrics import units_script
 from ...player import Player
 from ..encoding import jsonable
 from ..values import read_values, set_values
-from .errors import INTERNAL_ERROR, describe_error
+from .errors import INTERNAL_ERROR, describe_error, error_responses
 from .security import check_headers, is_loopback
 from .ws import serve_events
 
@@ -58,7 +59,7 @@ def create_app(player: Player, *, host: str = "127.0.0.1") -> FastAPI:
     requests must also name this machine in their Host header (see `security`)."""
     loopback = is_loopback(host)
     spec = player.describe()
-    app = FastAPI(title=spec.name)
+    app = FastAPI(title=spec.name, version=importlib.metadata.version("mixtape"))
 
     @app.exception_handler(MixTapeError)
     async def mixtape_error(request: Request, exc: MixTapeError) -> JSONResponse:
@@ -97,11 +98,11 @@ def create_app(player: Player, *, host: str = "127.0.0.1") -> FastAPI:
         file = importlib.resources.files("mixtape").joinpath(path)
         return Response(file.read_text(encoding="utf-8"), media_type=media_type)
 
-    @app.get("/api/model")
+    @app.get("/api/model", responses=error_responses())
     async def model() -> JSONResponse:
         return JSONResponse(player.describe().model_dump(mode="json"))
 
-    @app.get("/api/graph")
+    @app.get("/api/graph", responses=error_responses())
     async def graph() -> JSONResponse:
         return JSONResponse(player.graph().model_dump(mode="json"))
 
@@ -122,6 +123,7 @@ def create_app(player: Player, *, host: str = "127.0.0.1") -> FastAPI:
             summary=command.name,
             description=command.description,
             responses={
+                **error_responses(404, 409, 422),
                 200: {
                     "content": {
                         "application/json": {
@@ -131,7 +133,7 @@ def create_app(player: Player, *, host: str = "127.0.0.1") -> FastAPI:
                             }
                         }
                     }
-                }
+                },
             },
             openapi_extra={
                 "requestBody": {
@@ -158,12 +160,12 @@ def create_app(player: Player, *, host: str = "127.0.0.1") -> FastAPI:
         return read_values(player, {name: element.properties[name].path for name in names})
 
     # `:path`: an element's name can have a slash, which a client sends as %2F
-    @app.get("/api/elements/{el:path}")
+    @app.get("/api/elements/{el:path}", responses=error_responses(404, 422))
     async def get_element(el: str) -> dict[str, Any]:
         element = element_spec(el)
         return element_values(element, [n for n, p in element.properties.items() if p.readable])
 
-    @app.patch("/api/elements/{el:path}")
+    @app.patch("/api/elements/{el:path}", responses=error_responses(404, 422))
     async def patch_element(el: str, request: Request) -> dict[str, Any]:
         element = element_spec(el)
         values = await _json_object(request)
@@ -183,11 +185,11 @@ def create_app(player: Player, *, host: str = "127.0.0.1") -> FastAPI:
     def property_values(names: list[str]) -> dict[str, Any]:
         return read_values(player, {name: name for name in names})
 
-    @app.get("/api/properties")
+    @app.get("/api/properties", responses=error_responses())
     async def get_properties() -> dict[str, Any]:
         return property_values([n for n, p in player.describe().properties.items() if p.readable])
 
-    @app.patch("/api/properties")
+    @app.patch("/api/properties", responses=error_responses(404, 422))
     async def patch_properties(request: Request) -> dict[str, Any]:
         values = await _json_object(request)
 

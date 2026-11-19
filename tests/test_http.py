@@ -1,4 +1,5 @@
 import asyncio
+import importlib.metadata
 import json
 import math
 import queue
@@ -530,6 +531,36 @@ async def test_openapi_has_typed_bodies_and_no_defs(Gst: Any) -> None:
             assert ok.json() == {"result": {"x": 2, "y": 0}}
             bad = await client.post("/api/commands/go", json={"where": {"x": "a"}, "path": []})
             assert bad.status_code == 422 and bad.json()["errors"][0]["loc"][:2] == ["where", "x"]
+
+
+@pytest.mark.asyncio
+async def test_openapi_says_the_version_and_documents_the_real_errors(Gst: Any) -> None:
+    player = Draw.from_description("fakesink")
+    async with player, serve(player, "127.0.0.1", 0) as listening:
+        async with httpx.AsyncClient(base_url=listening.url) as client:
+            document = (await client.get("/openapi.json")).json()
+            assert document["info"]["version"] == importlib.metadata.version("mixtape")
+            assert "HTTPValidationError" not in document["components"]["schemas"]
+            assert "ValidationError" not in document["components"]["schemas"]
+            schema = document["components"]["schemas"]["ErrorBody"]
+            responses = {
+                (path, status): response
+                for path, methods in document["paths"].items()
+                for operation in methods.values()
+                for status, response in operation["responses"].items()
+                if status != "200"
+            }
+            for response in responses.values():  # one schema for every error of every route
+                ref = response["content"]["application/json"]["schema"]["$ref"]
+                assert ref == "#/components/schemas/ErrorBody"
+            assert {s for _, s in responses} == {"403", "404", "409", "422", "500"}
+            for sent in (
+                await client.post("/api/commands/go", json={"where": {"x": "a"}, "path": []}),
+                await client.get("/api/elements/nope"),
+                await client.get("/api/elements/nope", headers={"Host": "evil.example"}),
+            ):
+                assert sent.status_code in (404, 422, 403)
+                assert set(schema["required"]) <= set(sent.json()) <= set(schema["properties"])
 
 
 @pytest.mark.asyncio

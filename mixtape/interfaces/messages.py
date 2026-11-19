@@ -32,14 +32,14 @@ def encode_event(event: events.Event) -> dict[str, Any] | None:
             }
         case events.Eos():
             return {"type": "eos"}
-        case events.Error(error=error):
+        case events.ElementError(error=error):
             return {
                 "type": "error",
                 "source": error.source,
                 "message": error.message,
                 "debug": error.debug,
             }
-        case events.Warning(source=source, message=message, debug=debug):
+        case events.ElementWarning(source=source, message=message, debug=debug):
             return {"type": "warning", "source": source, "message": message, "debug": debug}
         case events.Position(position=position, duration=duration):
             return {"type": "position", "position": position, "duration": duration}
@@ -71,7 +71,7 @@ class EventEncoder:
             {"type": "graph", "graph": self.player.graph().model_dump(mode="json")},
         ]
         error = self.player.error
-        if error is not None and (message := encode_event(events.Error(error))) is not None:
+        if error is not None and (message := encode_event(events.ElementError(error))) is not None:
             messages.append(message)
         return messages
 

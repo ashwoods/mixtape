@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## 0.8.1 (unreleased)
 
+### Breaking
+- `mixtape.events.Error` and `mixtape.events.Warning` are now `ElementError` and
+  `ElementWarning`, as they shadowed Python's builtins. The old names are gone, with no alias;
+  the `error` and `warning` messages of the WebSocket and `--events jsonl` are unchanged.
+
 ### Added
 - `Player.from_description()` without a description builds the class's own `description`:
   `Testcard.from_description()`.
@@ -90,7 +95,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   infinities: a `seek` to `Infinity` was a 500.
 - An ERROR from the pipeline no longer blocks the asyncio loop: the player sets the pipeline to
   NULL on a worker thread, not on the loop, where a streaming thread that hung froze it (3.1 s
-  with `state_timeout=0.5`). The waits the error ends fail, and the `Error` event is published,
+  with `state_timeout=0.5`). The waits the error ends fail, and the `ElementError` event is published,
   once the NULL finished, or after `Player.state_timeout` with the player stuck: `play()` and the
   like raise `PlayerSetStateError` until it is not.
 - The pauses and plays that the player does on BUFFERING and CLOCK_LOST messages run on that

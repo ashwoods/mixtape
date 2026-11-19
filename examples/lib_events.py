@@ -7,7 +7,14 @@ python3 examples/lib_events.py
 import asyncio
 
 from mixtape import Player
-from mixtape.events import Eos, Error, Position, PropertyChanged, StateChanged, Warning
+from mixtape.events import (
+    ElementError,
+    ElementWarning,
+    Eos,
+    Position,
+    PropertyChanged,
+    StateChanged,
+)
 
 
 async def main() -> None:
@@ -29,9 +36,9 @@ async def main() -> None:
                     print("the position moves")
                     # > the position moves
                     moving = True
-                case Warning(message=message):
+                case ElementWarning(message=message):
                     print("warning:", message)
-                case Error(error=error):
+                case ElementError(error=error):
                     print("error:", error.message)
                     break
                 case Eos():

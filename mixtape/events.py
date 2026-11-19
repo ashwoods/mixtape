@@ -33,14 +33,14 @@ class Eos(Event):
 
 
 @dataclass(frozen=True, slots=True)
-class Error(Event):
+class ElementError(Event):
     """A pipeline error. The player has already set the pipeline to NULL."""
 
     error: PlayerPipelineError
 
 
 @dataclass(frozen=True, slots=True)
-class Warning(Event):
+class ElementWarning(Event):
     """A pipeline warning."""
 
     source: str

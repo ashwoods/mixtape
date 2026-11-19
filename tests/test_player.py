@@ -14,12 +14,12 @@ from gi.repository import GLib, Gst
 from mixtape import Feature, Player, command
 from mixtape.events import (
     CommandsChanged,
+    ElementError,
+    ElementWarning,
     Eos,
-    Error,
     Message,
     Position,
     StateChanged,
-    Warning,
 )
 from mixtape.exceptions import (
     CommandError,
@@ -277,10 +277,12 @@ async def test_error_during_a_pending_play_reaches_the_caller():
         assert player.error is error
         assert player.state == Gst.State.NULL
         seen = []
-        while not isinstance(event := await wait_for_event(stream, StateChanged | Error), Error):
+        while not isinstance(
+            event := await wait_for_event(stream, StateChanged | ElementError), ElementError
+        ):
             seen.append(event.new)
         assert event.error is error
-        assert seen[-1] == Gst.State.NULL  # the Error comes once the player stopped it
+        assert seen[-1] == Gst.State.NULL  # the ElementError comes once the player stopped it
 
         # the player stays attached and usable
         assert player.loop is asyncio.get_running_loop()
@@ -313,7 +315,9 @@ async def test_an_eos_after_an_error_does_not_end_the_wait_the_error_ended():
         with pytest.raises(PlayerPipelineError, match="boom"):
             await bounded(until_eos)
         kinds = []
-        while not isinstance(event := await wait_for_event(stream, Eos | Error), Error):
+        while not isinstance(
+            event := await wait_for_event(stream, Eos | ElementError), ElementError
+        ):
             kinds.append(type(event))
         assert kinds == []  # the stream the error ended has no end of its own
         assert not player._machine._eos
@@ -336,7 +340,7 @@ async def test_a_play_right_after_an_error_wins_over_the_stop_it_queued():
         assert (player.state, player.error) == (Gst.State.PLAYING, None)
         with pytest.raises(PlayerPipelineError, match="boom"):
             await bounded(until_eos)  # the wait the error ended, not the play after it
-        await wait_for_event(stream, Error)
+        await wait_for_event(stream, ElementError)
         assert (player.state, player.error) == (Gst.State.PLAYING, None)
 
 
@@ -528,7 +532,7 @@ async def test_events(pipeline):
         async def until_warning():
             async for event in stream:
                 seen.append(event)
-                if isinstance(event, Warning):
+                if isinstance(event, ElementWarning):
                     return
 
         await bounded(until_warning())
@@ -536,7 +540,7 @@ async def test_events(pipeline):
     changes = [(e.old, e.new) for e in seen if isinstance(e, StateChanged)]
     assert (Gst.State.PAUSED, Gst.State.PLAYING) in changes
     assert any(isinstance(e, Message) for e in seen)
-    (warning,) = [e for e in seen if isinstance(e, Warning)]
+    (warning,) = [e for e in seen if isinstance(e, ElementWarning)]
     assert (warning.message, warning.debug) == ("careful", "dbg")
 
 

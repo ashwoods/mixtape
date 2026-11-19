@@ -21,7 +21,7 @@ from gi.repository import GLib, Gst
 
 from mixtape import Player
 from mixtape.cli import main
-from mixtape.events import Error, Message, StateChanged
+from mixtape.events import ElementError, Message, StateChanged
 from mixtape.exceptions import PlayerPipelineError, PlayerSetStateError
 from mixtape.interfaces.http import serve
 from mixtape.player.state import StateMachine
@@ -239,7 +239,7 @@ async def test_an_error_while_a_streaming_thread_hangs_leaves_the_loop_free():
     # state_timeout, with the player stuck, and a change asked meanwhile is refused
     with pytest.raises(PlayerPipelineError, match="boom"):
         await bounded(until_eos)
-    assert (await next_event(stream, Error)).error is player.error
+    assert (await next_event(stream, ElementError)).error is player.error
     assert not RELEASE.is_set()
     with pytest.raises(PlayerSetStateError, match="stuck changing state"):
         await player.play()

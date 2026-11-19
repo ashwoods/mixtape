@@ -1210,8 +1210,8 @@ async def _serving(
 
 async def _report_errors(stream: EventStream, verbose: int) -> None:
     """Print the pipeline errors."""
-    from .events import Error
+    from .events import ElementError
 
     async for event in stream:
-        if isinstance(event, Error):
+        if isinstance(event, ElementError):
             _pipeline_error(event.error, verbose)

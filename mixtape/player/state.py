@@ -431,7 +431,7 @@ class StateMachine:
                 if not future.done():
                     future.set_exception(error)
                     future.exception()  # mark it retrieved: nobody may be awaiting it
-            self._host._publish(events.Error(error))
+            self._host._publish(events.ElementError(error))
 
         if call is None:
             report()  # stuck: no NULL to wait for

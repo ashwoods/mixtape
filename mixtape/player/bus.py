@@ -106,4 +106,4 @@ class Bus:
         gerror, debug = message.parse_warning()
         source = message.src.get_name() if message.src else "unknown"
         logger.warning("Warning from element %s: %s (%s)", source, gerror.message, debug)
-        self._host._publish(events.Warning(source, gerror.message, debug))
+        self._host._publish(events.ElementWarning(source, gerror.message, debug))

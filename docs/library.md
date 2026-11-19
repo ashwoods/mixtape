@@ -256,7 +256,7 @@ The player also logs an error and a warning through the `mixtape.player` logger.
 turns that off to keep its output to what it prints, the `# >` lines.
 
 An error that happens while nothing awaits, a pipeline that plays while the program sleeps, does
-not raise anywhere: it is an [`Error` event](reference.md#mixtape.events.Error) and
+not raise anywhere: it is an [`ElementError` event](reference.md#mixtape.events.ElementError) and
 `player.error`.
 
 ## Events
@@ -270,8 +270,8 @@ ends when the player is torn down, or when you call its `close()`.
 |-------|--------|----------------|
 | [`StateChanged`](reference.md#mixtape.events.StateChanged) | `old`, `new`, `pending` | the pipeline itself changed state |
 | [`Eos`](reference.md#mixtape.events.Eos) | | the stream ended |
-| [`Error`](reference.md#mixtape.events.Error) | `error` | the pipeline failed; the player set it to NULL already, or waited `state_timeout` and is stuck |
-| [`Warning`](reference.md#mixtape.events.Warning) | `source`, `message`, `debug` | an element posted a warning |
+| [`ElementError`](reference.md#mixtape.events.ElementError) | `error` | the pipeline failed; the player set it to NULL already, or waited `state_timeout` and is stuck |
+| [`ElementWarning`](reference.md#mixtape.events.ElementWarning) | `source`, `message`, `debug` | an element posted a warning |
 | [`PropertyChanged`](reference.md#mixtape.events.PropertyChanged) | `path`, `element`, `property`, `value` | an exposed element's property changed, on any thread, or a computed property was notified |
 | [`Position`](reference.md#mixtape.events.Position) | `position`, `duration` | either changed, in seconds; only for `events(position=True)` |
 | [`GraphChanged`](reference.md#mixtape.events.GraphChanged) | `graph` | the pipeline's elements, pads, links or caps changed |

@@ -76,14 +76,15 @@ annotation. Any other failure of the test still fails, and so does `timing()` in
 the marker.
 
 A doc sample sets `flaky=` and `out_of_time=` on its `Sample`. The page's block is still checked
-strictly; only the run's timing bounds, a run over its timeout, or the program printing its
-out-of-time line are an xfail.
+strictly; only the run's timing bounds, a run over its timeout, the program printing its
+out-of-time line, or a server (`hangs=True` and `exact=True`) printing nothing before its timeout are an xfail.
 
 These tests may be flaky:
 
 - The `record-and-read`, `compare`, `suite`, `budget-fails` and `baseline` samples of `perf.md`,
   and `tests/test_examples_perf.py`: the latency and CPU of x264 encodes of a live source depend
   on the load.
+- The `serve` sample of `http.md`: the server has 6 s to start and say so.
 - The `demo` sample of `webrtc.md` and the call tests of `tests/test_examples_webrtc.py`: a call
   has 30 s to get going.
 - `tests/test_pytest_plugin.py::test_a_budget_fails_the_test_that_is_over_it`: the budget of

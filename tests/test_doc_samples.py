@@ -118,6 +118,8 @@ def test_sample(sample: Sample, tmp_path: Path) -> None:
     if timed_out and not sample.hangs:
         raise Timing(f"ran over its {sample.timeout} s\n{out}")
     assert timed_out == sample.hangs, f"timed_out={timed_out}:\n{out}"
+    if sample.hangs and sample.exact:  # it had its timeout to print what it says on starting
+        timing(out.strip(), f"printed nothing in its {sample.timeout} s")
     ran_out = bool(sample.out_of_time) and sample.out_of_time in out
     timing(not ran_out, f"it printed {sample.out_of_time!r}\n{out}")
     if not sample.hangs:

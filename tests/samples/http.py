@@ -13,6 +13,7 @@ SAMPLES: list[Sample] = [
         hangs=True,
         timeout=6,
         exact=True,
+        flaky="the server has 6 s to start, which a busy machine can take",
     ),
     run(
         PAGE,

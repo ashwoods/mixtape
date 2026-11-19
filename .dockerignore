@@ -1,10 +1,9 @@
 dist/
 build/
-.vscode/
-.devcontainer/
-.benchmarks/
+site/
 .git/
 .venv/
 .mypy_cache/
 .pytest_cache/
 .ruff_cache/
+**/__pycache__/

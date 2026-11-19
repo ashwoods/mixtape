@@ -1,0 +1,4 @@
+contact_links:
+  - name: Report a vulnerability
+    url: https://github.com/ashwoods/mixtape/security/advisories/new
+    about: Privately, not in a public issue (see SECURITY.md).

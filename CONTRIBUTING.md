@@ -106,7 +106,9 @@ $ scripts/check-linux --tests -k eos
 ```
 
 It builds one image, `mixtape-check`, runs it with `--rm`, and then removes the images that a
-rebuild left dangling. It warns when the disk has less than 10 GB free.
+rebuild left dangling. It warns when the disk has less than 10 GB free. The image installs the
+dependencies in a layer of its own, rebuilt only when `uv.lock` changes, and runs the checks as
+your user, so what they write into the checkout is yours.
 
 The image has only Ubuntu's own GStreamer packages, without the Rust plugins, so the tests that
 need them skip there. CI's `rs` job, which builds them, and its macOS job run everything.
@@ -129,13 +131,21 @@ Several folders join with `:`, for example the Rust plugins and gst-c-crash:
 Every command and program in `docs/` and the README runs in the test suite: see
 `tests/doc_samples.py` for the rules, and `tests/samples/` for the sample of each page.
 
+## .ultimate
+
+`.ultimate/` configures [Ultimate](https://github.com/HazAT/ultimate), the coding agent the
+maintainer works with: the checks a branch must pass before it lands on `main` (the ones above)
+and a skill for following CI. You don't need it to contribute.
+
 ## Releasing
 
 For the maintainer. Release only when you decide to. The steps, as 0.7.0 and 0.8.0 went:
 
 1. Set `version` in `pyproject.toml` from the dev version (`0.8.1.dev0`) to the release version,
    for example `0.9.0`, and run `uv lock`, which sets it in `uv.lock` too. `release.yml` fails
-   unless the tag is that version.
+   unless the tag is that version. When `examples/heartbeat_plugin` uses an API that is new in
+   the release (0.9.0: `Feature.spawn`), raise its `mixtape` dependency in its `pyproject.toml`
+   to the release, `mixtape>=0.9`.
 2. In `Changelog.md`, replace the heading `## X.Y.Z (unreleased)` with the release and its date,
    as in `## 0.8.0 (2026-11-17)`.
 3. Land both on `main`, push, and wait for CI to pass on that commit. `scripts/ci-status`

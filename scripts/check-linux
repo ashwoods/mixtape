@@ -4,8 +4,9 @@
 #
 #   scripts/check-linux [--lint] [--tests] [--docs] [PYTEST_ARGS...]
 #
-# The arguments go to scripts/check. It builds one image, mixtape-check, runs it with --rm and
-# then removes the images that rebuild left dangling. It warns when the disk has under 10 GB
+# The arguments go to scripts/check. It builds one image, mixtape-check, as your user (so the
+# files the checks write into the checkout are yours), runs it with --rm and then removes the
+# images that rebuild left dangling. It warns when the disk has under 10 GB
 # free, as Docker's builds and layers need room.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -17,7 +18,7 @@ if (( free < 10 )); then
 fi
 
 trap 'docker image prune -f >/dev/null || true' EXIT
-docker build -q -t "$image" . >/dev/null
+docker build -q -t "$image" --build-arg UID="$(id -u)" --build-arg GID="$(id -g)" . >/dev/null
 tty=()
 [[ -t 0 && -t 1 ]] && tty=(-it)  # Ctrl-C reaches pytest
 docker run --rm ${tty[@]+"${tty[@]}"} -v "$PWD:/src" "$image" scripts/check "$@"

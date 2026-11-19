@@ -1,0 +1,20 @@
+name: Bug report
+description: Something mixtape does wrong
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you ran (the command, or the smallest program), what you expected, and what you got instead, with the whole error.
+    validations:
+      required: true
+  - type: textarea
+    id: versions
+    attributes:
+      label: Versions
+      description: The output of `mixtape --version` (it names GStreamer's, PyGObject's and Python's too), and your OS.
+      placeholder: |
+        $ mixtape --version
+      render: console
+    validations:
+      required: true

@@ -20,10 +20,26 @@ RUN apt-get update -yq \
         gstreamer1.0-tools \
     && rm -rf /var/lib/apt/lists/*
 
+# Run as the user of the checkout scripts/check-linux mounts (its UID and GID), so what the
+# checks write into it (caches, the docs' site) is that user's, not root's.
+ARG UID=1000
+ARG GID=1000
+RUN userdel --remove ubuntu \
+    && groupadd --non-unique --gid "$GID" mixtape \
+    && useradd --non-unique --create-home --uid "$UID" --gid "$GID" mixtape \
+    && install -d -o mixtape -g mixtape /opt/venv /src
+USER mixtape
+
 # Keep the venv out of /src, which scripts/check-linux mounts from the host.
 ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
     UV_LINK_MODE=copy
 
+# The dependencies in a layer of their own, rebuilt only when the lock changes: scripts/check
+# then installs just the project.
 WORKDIR /src
-COPY . /src
+COPY --chown=mixtape:mixtape pyproject.toml uv.lock /src/
+RUN uv venv --system-site-packages --python /usr/bin/python3 /opt/venv \
+    && uv sync --locked --no-install-project
+
+COPY --chown=mixtape:mixtape . /src
 CMD ["scripts/check"]

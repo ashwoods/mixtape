@@ -30,7 +30,7 @@ dropped, with a close 1013 when it still reads: it gets the snapshot again when 
 import asyncio
 import json
 import logging
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Collection
 from typing import Any
 
 from fastapi import WebSocket
@@ -79,9 +79,13 @@ async def _dispatch(player: Player, message: Any) -> Any:
     raise InvalidValueError('A message needs "command" or "set"')
 
 
-async def serve_events(websocket: WebSocket, player: Player, *, loopback: bool) -> None:
+async def serve_events(
+    websocket: WebSocket, player: Player, *, loopback: bool, allowed_hosts: Collection[str] = ()
+) -> None:
     """Serve one client until it disconnects or the player ends its events."""
-    if (problem := check_headers(websocket.headers, loopback=loopback)) is not None:
+    if (
+        problem := check_headers(websocket.headers, loopback=loopback, allowed_hosts=allowed_hosts)
+    ) is not None:
         await websocket.close(code=WS_POLICY_VIOLATION, reason=problem)
         return
     await websocket.accept()

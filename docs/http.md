@@ -311,8 +311,9 @@ a player on your machine, by a cross-origin request or by DNS rebinding:
 - A request whose `Origin` is not the `Host` it was sent to is refused with 403. Browsers send an
   `Origin` and `curl` does not, so `curl` and your programs pass.
 - A request whose `Host` is a DNS name is refused with 403, except the loopback name and this
-  machine's own name, so that a name that was rebound to your address does not pass. Bound to a
-  loopback address, the `Host` must be a loopback one as well.
+  machine's own name and the names you list with [`--allow-host`](#allow-host), so that a name
+  that was rebound to your address does not pass. Bound to a loopback address, the `Host` must
+  be a loopback one as well.
 - The WebSocket is checked the same way, and a connection that is refused gets a 403 at the
   handshake: it never opens.
 
@@ -326,6 +327,30 @@ $ curl -s -H "Origin: http://127.0.0.1:8047" 127.0.0.1:8047/api/properties -w ' 
 {"detail":"Host 'evil.example' is not allowed","code":"forbidden","hint":null} 403
 {"state":"playing","position":0.51,"duration":null} 200
 ```
+
+### A name of your own: `--allow-host` { #allow-host }
+
+A reverse proxy, a fully qualified domain name or a Tailscale name
+(`box.tail1234.ts.net`) forwards a `Host` that is not this machine's, and gets a 403.
+`--allow-host NAME` accepts that name too, on a loopback bind as well, which is where a proxy on
+the same machine, or `tailscale serve`, forwards to. Give it once for each name: the match is
+exact, without a port and without wildcards, and does not depend on the case. The `Origin`
+rule stays, so a page at `https://NAME` works when the proxy forwards the `Host` it received
+(`NAME`, or `NAME:PORT` when the page's address has a port), and not when it replaces it with
+the address of the server. This is a check of names, **not authentication**: anyone who can
+reach the server and sends that `Host` controls the player.
+
+```console
+$ mixtape run --http 8047 --allow-host box.example "videotestsrc is-live=true ! fakesink" 2>/dev/null &
+$ until curl -sf 127.0.0.1:8047/api/model > /dev/null; do sleep 0.2; done
+$ curl -s -H "Host: box.example" 127.0.0.1:8047/api/properties -w ' %{http_code}\n'
+$ curl -s -H "Host: other.example" 127.0.0.1:8047/api/properties -w ' %{http_code}\n'; kill -INT $!
+{"state":"playing","position":0.51,"duration":null} 200
+{"detail":"Host 'other.example' is not allowed","code":"forbidden","hint":null} 403
+```
+
+In code, `serve(player, host, port, allowed_hosts=["box.example"])` and
+`create_app(player, host=..., allowed_hosts=[...])` take the same names.
 
 ## In code
 

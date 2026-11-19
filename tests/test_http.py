@@ -9,6 +9,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
 import urllib.request
 from collections.abc import AsyncIterator, Callable
 from typing import Any
@@ -627,6 +628,51 @@ def test_the_host_must_name_this_machine(host: str, loopback: bool, allowed: boo
     assert (check_headers(headers, loopback=loopback) is None) == allowed
 
 
+@pytest.mark.parametrize("loopback", [True, False])
+@pytest.mark.parametrize(
+    ("host", "origin", "allowed"),
+    [
+        ("box.example", None, True),
+        ("BOX.Example:8080", None, True),  # case does not matter, and a port is not the name
+        ("box.example", "https://box.example", True),  # a browser behind a proxy
+        ("box.example:8443", "https://box.example:8443", True),
+        ("box.example", "https://box.example:8443", False),  # the proxy dropped the port
+        ("box.example", "https://evil.example", False),
+        ("www.box.example", None, False),  # exact, no wildcards
+        ("evil.example", None, False),
+    ],
+)
+def test_an_allowed_host_is_accepted_on_any_bind(
+    host: str, origin: str | None, allowed: bool, loopback: bool
+) -> None:
+    headers = {"host": host} | ({"origin": origin} if origin else {})
+    refused = check_headers(headers, loopback=loopback, allowed_hosts=["box.EXAMPLE"])
+    assert (refused is None) == allowed
+    if host.startswith("evil"):
+        assert check_headers(headers, loopback=loopback) is not None  # and not without it
+
+
+@pytest.mark.asyncio
+async def test_serve_accepts_the_hosts_it_is_given(Gst: Any) -> None:
+    player = Player.from_description(PIPELINE)
+    async with player, serve(player, "127.0.0.1", 0, allowed_hosts=["Box.example"]) as listening:
+        async with httpx.AsyncClient(base_url=listening.url) as client:
+            for host, status in (("box.example", 200), ("other.example", 403)):
+                response = await client.get("/api/model", headers={"Host": host})
+                assert response.status_code == status
+            for name, accepted in (("box.example", True), ("other.example", False)):
+                sock = socket.create_connection(("127.0.0.1", listening.port))
+                try:
+                    async with websockets.connect(
+                        f"ws://{name}:{listening.port}/api/events", sock=sock
+                    ) as ws:
+                        await snapshot(ws)
+                except InvalidStatus as refused:
+                    assert not accepted and refused.response.status_code == 403
+                else:
+                    assert accepted
+
+
 def run_python(code: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=30)
 
@@ -680,6 +726,29 @@ def test_cli_serves_after_eos_and_stops_on_sigint() -> None:
         assert process.poll() is None  # an EOS does not end it
         with urllib.request.urlopen(f"{url}/api/model", timeout=5) as response:
             assert json.load(response)["name"] == "Player"
+        process.send_signal(signal.SIGINT)
+        assert process.wait(timeout=5) == 0
+    finally:
+        process.kill()
+        process.wait()
+
+
+def test_cli_allow_host_reaches_the_server() -> None:
+    argv = [sys.executable, "-m", "mixtape", "run", "--http", "0", "--json", "--timeout", "10"]
+    process = subprocess.Popen(
+        [*argv, "--allow-host", "box.example", "fakesink"], stdout=subprocess.PIPE, text=True
+    )
+    assert process.stdout is not None
+    try:
+        url = json.loads(process.stdout.readline())["url"]
+        status = {}
+        for host in ("box.example", "other.example"):
+            request = urllib.request.Request(f"{url}/api/model", headers={"Host": host})
+            try:
+                status[host] = urllib.request.urlopen(request, timeout=5).status
+            except urllib.error.HTTPError as exc:
+                status[host] = exc.code
+        assert status == {"box.example": 200, "other.example": 403}
         process.send_signal(signal.SIGINT)
         assert process.wait(timeout=5) == 0
     finally:

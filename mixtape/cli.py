@@ -274,6 +274,17 @@ def run(
             "after EOS or an error until interrupted; HOST defaults to 127.0.0.1",
         ),
     ] = None,
+    allow_host: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--allow-host",
+            metavar="NAME",
+            show_default=False,
+            help="with --http, also accept NAME in the Host header, as behind a reverse proxy "
+            "or a Tailscale name; repeatable. A name check against DNS rebinding, not "
+            "authentication: anyone who can reach the server can control the player",
+        ),
+    ] = None,
     timeout: Annotated[
         float | None,
         typer.Option(
@@ -308,6 +319,9 @@ def run(
 ) -> int:
     global _as_json
     _as_json = as_json
+    if allow_host and http is None:
+        _fail("--allow-host needs --http", "usage", "'mixtape run --help' shows the usage")
+        return EXIT_USAGE
     if (code := _start(ctx, verbose)) is not None:  # before the extra: it imports gi too
         return code
     if http is not None:
@@ -324,6 +338,7 @@ def run(
         verbose + ctx.meta[_VERBOSE],
         _assignments(assignments),
         http,
+        allowed_hosts=allow_host or (),
         timeout=timeout,
         events=events is not None,
     )
@@ -1023,14 +1038,16 @@ async def _play(
     assignments: Sequence[tuple[str, str]] = (),
     http: tuple[str, int] | None = None,
     *,
+    allowed_hosts: Sequence[str] = (),
     timeout: float | None = None,
     events: bool = False,
 ) -> int:
     """Play until EOS, stopping with an EOS on the first SIGINT or SIGTERM, or once `timeout`
     seconds have passed, and at once on the second. Returns the exit code.
 
-    With `http` (host, port) it serves the player instead, and neither an EOS nor an
-    error ends it: only the first interrupt or the timeout does, once the player has stopped.
+    With `http` (host, port) it serves the player instead, accepting the `allowed_hosts` in
+    the Host header besides this machine's, and neither an EOS nor an error ends it: only the
+    first interrupt or the timeout does, once the player has stopped.
     With `events`, it prints the snapshot and then every event as JSON lines on stdout."""
     from gi.repository import Gst
 
@@ -1103,7 +1120,7 @@ async def _play(
                 if timer is not None:  # it came first: the teardown is not the timeout's
                     timer.cancel()
             else:
-                async with _serving(player, *http, verbose, interrupted):
+                async with _serving(player, *http, allowed_hosts, verbose, interrupted):
                     await interrupted.wait()
                     assert stopping is not None
                     await stopping
@@ -1168,7 +1185,12 @@ async def _print_events(encoder: EventEncoder, stream: EventStream) -> None:
 
 @contextlib.asynccontextmanager
 async def _serving(
-    player: Player, host: str, port: int, verbose: int, stopping: asyncio.Event
+    player: Player,
+    host: str,
+    port: int,
+    allowed_hosts: Sequence[str],
+    verbose: int,
+    stopping: asyncio.Event,
 ) -> AsyncIterator[None]:
     """Serve the player over HTTP and play it, until the block ends. Errors of the pipeline
     are printed and leave the server up, so a page can play again. `stopping` is set once
@@ -1187,7 +1209,9 @@ async def _serving(
         else:
             print(f"warning: {warning}", file=sys.stderr)
     log_level = ("warning", "info", "debug")[min(verbose, 2)]
-    async with serve(player, host, port, log_level=log_level) as listening:
+    async with serve(
+        player, host, port, allowed_hosts=allowed_hosts, log_level=log_level
+    ) as listening:
         if _as_json:
             _print_json({"url": listening.url})  # it is ready: a program can connect
         else:

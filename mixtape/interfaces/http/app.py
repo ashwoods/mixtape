@@ -7,7 +7,7 @@ format everywhere; the OpenAPI schema only documents them."""
 import importlib.metadata
 import importlib.resources
 import json
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from typing import Any
 
 from fastapi import FastAPI, Request, Response, WebSocket
@@ -54,9 +54,13 @@ async def _json_object(request: Request) -> dict[str, Any]:
     return body
 
 
-def create_app(player: Player, *, host: str = "127.0.0.1") -> FastAPI:
+def create_app(
+    player: Player, *, host: str = "127.0.0.1", allowed_hosts: Collection[str] = ()
+) -> FastAPI:
     """The app of `player`. `host` is the address the server binds to: on a loopback one,
-    requests must also name this machine in their Host header (see `security`)."""
+    requests must also name this machine in their Host header (see `security`).
+    `allowed_hosts` are more names that the Host may have, as a reverse proxy's: it is not
+    authentication."""
     loopback = is_loopback(host)
     spec = player.describe()
     app = FastAPI(title=spec.name, version=importlib.metadata.version("mixtape"))
@@ -75,7 +79,11 @@ def create_app(player: Player, *, host: str = "127.0.0.1") -> FastAPI:
     async def guard(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
-        if (problem := check_headers(request.headers, loopback=loopback)) is not None:
+        if (
+            problem := check_headers(
+                request.headers, loopback=loopback, allowed_hosts=allowed_hosts
+            )
+        ) is not None:
             body = {"detail": problem, "code": "forbidden", "hint": None}
             response: Response = JSONResponse(body, status_code=403)
         else:
@@ -206,6 +214,6 @@ def create_app(player: Player, *, host: str = "127.0.0.1") -> FastAPI:
 
     @app.websocket("/api/events")
     async def events(websocket: WebSocket) -> None:
-        await serve_events(websocket, player, loopback=loopback)
+        await serve_events(websocket, player, loopback=loopback, allowed_hosts=allowed_hosts)
 
     return app

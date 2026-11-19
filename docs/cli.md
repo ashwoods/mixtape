@@ -359,7 +359,9 @@ Open that address for the control page, which is generated from the model: the t
 (play, pause, stop, EOS) and the position, the pipeline's graph, a form for each command, and a
 control for each property, which follows the pipeline live. The [HTTP API](http.md) page has a
 screenshot, the REST and WebSocket API behind the page, and what to know before binding it to
-another address.
+another address. Behind a reverse proxy or a Tailscale name, `--allow-host NAME` (repeatable, and
+not authentication) lets the server accept that name in the `Host` header: see
+[Security](http.md#allow-host).
 
 An EOS or a pipeline error does not end `mixtape run --http`: errors are printed, and the page
 can play again. The first Ctrl-C sends an EOS, stops, and exits 0, and `--timeout` does the same

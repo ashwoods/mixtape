@@ -64,6 +64,15 @@ SAMPLES: list[Sample] = [
             '{"state":"playing","position":',
         ),
     ),
+    run(
+        PAGE,
+        "allow-host",
+        "--allow-host box.example",
+        expect=(
+            '{"state":"playing","position":',
+            """Host 'other.example' is not allowed","code":"forbidden","hint":null} 403""",
+        ),
+    ),
     prints(
         PAGE,
         "serve-in-code",

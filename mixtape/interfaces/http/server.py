@@ -3,7 +3,7 @@
 import asyncio
 import contextlib
 import socket
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Collection, Iterator
 from dataclasses import dataclass
 
 import uvicorn
@@ -45,16 +45,23 @@ def _bind(host: str, port: int) -> socket.socket:
 
 @contextlib.asynccontextmanager
 async def serve(
-    player: Player, host: str, port: int, *, log_level: int | str = "warning"
+    player: Player,
+    host: str,
+    port: int,
+    *,
+    allowed_hosts: Collection[str] = (),
+    log_level: int | str = "warning",
 ) -> AsyncIterator[Listening]:
     """Serve `player` over HTTP in the running loop until the block ends.
 
     It returns once the server listens, with where it does (`port` may be 0). It raises
-    `OSError` when the address cannot be bound. `log_level` is uvicorn's own; its loggers
+    `OSError` when the address cannot be bound. `allowed_hosts` are more names that a
+    request's Host may have, as [`create_app`][mixtape.interfaces.http.create_app] says; it is
+    not authentication. `log_level` is uvicorn's own; its loggers
     use the logging configuration of the process."""
     sock = _bind(host, port)
     config = uvicorn.Config(
-        create_app(player, host=host),
+        create_app(player, host=host, allowed_hosts=allowed_hosts),
         log_level=log_level,
         log_config=None,
         lifespan="off",

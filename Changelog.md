@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the `error` and `warning` messages of the WebSocket and `--events jsonl` are unchanged.
 
 ### Added
+- `mixtape run --http --allow-host NAME` (repeatable), `serve(..., allowed_hosts=[...])` and
+  `create_app(..., allowed_hosts=[...])` accept more names in the `Host` header, as a reverse
+  proxy's or a Tailscale name, which got a 403. It is a check of names, not authentication.
+  `--allow-host` without `--http` is a usage error.
 - `Player.from_description()` without a description builds the class's own `description`:
   `Testcard.from_description()`.
 - `mixtape run --set` of a property the player does not have suggests the closest ones it has:

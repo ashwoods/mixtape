@@ -235,6 +235,11 @@ def test_http_port_in_use(capsys: pytest.CaptureFixture[str]) -> None:
     )
 
 
+def test_allow_host_needs_http(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["run", "--allow-host", "box.example", "fakesink"]) == 2
+    assert capsys.readouterr().err.startswith("error: --allow-host needs --http: ")
+
+
 def test_an_abbreviated_option_is_refused(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["inspect", "--js", PIPELINE]) == 2
     err = capsys.readouterr().err

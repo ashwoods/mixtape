@@ -80,6 +80,10 @@ new pads, links and caps, without a reload. With the `perf` feature (see
 | `GET /api/properties` | the readable properties of the player: the built-ins, its aliases and those of its features |
 | `PATCH /api/properties` | sets some of them |
 | `GET /docs` | the OpenAPI documentation, generated from the model |
+| `GET /openapi.json` | the OpenAPI schema it is made from |
+
+`GET /docs` loads Swagger UI from the CDN `cdn.jsdelivr.net`, so it needs the internet.
+`GET /openapi.json` works offline.
 
 Here is a player that plays a live source, started with `--set vol.volume=0.25`, which is
 already in the values:
@@ -105,7 +109,8 @@ there is no `/api/elements/audiotestsrc0`, but the graph shows it.
 ### Set properties and run commands
 
 `PATCH` takes a JSON object of values, applies them in order, and stops at the first one that is
-wrong; those before it stay set. It returns the new values of what it set. `POST
+wrong; those before it stay set. It returns the new values of what it set. A boolean property
+takes `true`, `yes`, `on` and the other [words of `--set`](cli.md#booleans). `POST
 /api/commands/<name>` takes the arguments of the command as a JSON object, and every command
 is a route: the transport (`play`, `pause`, `stop`, `eos`, `seek`), those of your player class,
 and those that elements and features add:

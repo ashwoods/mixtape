@@ -324,6 +324,26 @@ error: 'q' is ambiguous: use a.q or b.q
 exit status 2
 ```
 
+### Booleans { #booleans }
+
+A boolean property takes `true` or `false`, `yes` or `no`, `on` or `off`, `1` or `0`, and `t` or
+`f`, in any case, and refuses anything else. `identity`'s `silent` is on by default:
+
+```console
+$ mixtape run --events jsonl --set i.silent=off \
+    "audiotestsrc num-buffers=10 ! identity name=i ! fakesink" | grep -o '"i.silent": [a-z]*'
+"i.silent": false
+```
+
+```console
+$ mixtape run --set i.silent=maybe "audiotestsrc num-buffers=10 ! identity name=i ! fakesink"; echo "exit status $?"
+error: invalid value for 'i.silent': Input should be a valid boolean, unable to interpret input
+exit status 2
+```
+
+`mixtape set`, a `PATCH` of the [HTTP API](http.md#set-properties-and-run-commands) and
+`Player.set` take the same words.
+
 ## A control page: `--http` { #the-http-option }
 
 `--http [HOST:]PORT` serves the player over HTTP in the same process and plays it, until you
@@ -526,7 +546,8 @@ The reason after the URL is the system's, so it reads `[Errno 111]` on Linux.
 `--feature NAME[,KEY=VALUE…]` enables a [feature](library.md#write-a-feature), a plugin of the
 player, and can be repeated; its options are the `KEY=VALUE` pairs after the name, and a value
 may contain commas only inside parentheses. `mixtape run --help` lists the features that are
-installed. A name that is not one fails before anything plays:
+installed, and [Built-in features](features.md) has the options of each. A name that is not one
+fails before anything plays:
 
 ```console
 $ mixtape inspect --feature nope "videotestsrc ! fakesink"; echo "exit status $?"

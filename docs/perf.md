@@ -80,6 +80,8 @@ The folder has more than the summary:
 - `samples.jsonl` and a `<metric>.csv` for each metric: every sample, as `t_ns,subject,value`
   (times are nanoseconds since GStreamer initialised).
 
+[Perf output files](perf-output.md) has the fields of each.
+
 `summary.json` also has `lost`: how many times the debug log dropped lines before `perf` read
 them. When it is not 0, some tracer records are missing from the numbers, and `mixtape run` logs
 a warning with the count at the end (on a pipeline that pushes as fast as it can, expect it:
@@ -360,7 +362,7 @@ its setup to the end of its teardown; `--mixtape-perf-samples` adds the samples 
 duration, `lost` and the worst p95, max and mean of each metric with the subject that had it, a
 `format_version` as `summary.json` does, and
 `index.html` is the same as a page that links to the reports. Without the option the plugin does
-nothing.
+nothing. [The pytest plugin](pytest-plugin.md) lists its options and the marker.
 
 ### A budget fails
 

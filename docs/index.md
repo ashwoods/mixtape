@@ -36,9 +36,11 @@ for serving many pipelines or authenticating clients on a network, or for a prod
 
 ## Install
 
-mixtape needs Python 3.12 or newer, GStreamer and PyGObject (`gi`). The last two come from your
-system, not from PyPI, and so does the Python: a system Python of 3.12 or newer means Ubuntu
-24.04 or newer, or Debian 13 or newer on Linux.
+mixtape needs Python 3.12 or newer, GStreamer 1.24 or newer and PyGObject (`gi`). The last two
+come from your system, not from PyPI, and so does the Python: a system Python of 3.12 or newer
+means Ubuntu 24.04 or newer, or Debian 13 or newer on Linux.
+[Compatibility](compatibility.md) has what CI tests, what needs gst-plugins-rs and what the
+project promises not to change.
 
 === "macOS"
 

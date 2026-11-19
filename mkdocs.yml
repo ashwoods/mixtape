@@ -23,6 +23,10 @@ nav:
   - Reference:
       - HTTP API: http.md
       - API reference: reference.md
+      - Built-in features: features.md
+      - Perf output files: perf-output.md
+      - The pytest plugin: pytest-plugin.md
+      - Compatibility and stability: compatibility.md
   - Examples:
       - A WebRTC client: webrtc.md
   - Troubleshooting: troubleshooting.md
@@ -73,6 +77,10 @@ plugins:
           - two-pipelines.md: pipelines that feed each other, in one process or two
           - http.md: the REST and WebSocket endpoints, the control page, serving from your own code
           - reference.md: "`Player`, `Feature`, `prop`, `command`, the events, the exceptions"
+          - features.md: the options of `leaks`, `perf`, `tracers` and `gst:NAME`, and what each adds to the model
+          - perf-output.md: the files `perf` writes (`summary.json`, `windows.jsonl`, `samples.jsonl`, CSV, `index.json`), their fields and the metrics
+          - pytest-plugin.md: the `--mixtape-perf` options and the `perf` marker
+          - compatibility.md: Python, GStreamer and platform versions, what needs gst-plugins-rs, what the project promises not to change
           - troubleshooting.md: each heading is an error message, with its fix
         Examples:
           - webrtc.md: a `Player` that makes video calls with webrtcsink and webrtcsrc

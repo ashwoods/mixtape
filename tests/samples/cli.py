@@ -64,6 +64,8 @@ SAMPLES: list[Sample] = [
     run(PAGE, "set", "^mixtape run examples/demo.py:Demo --set", exact=True),
     run(PAGE, "set-bad-value", '^mixtape run "audiotestsrc num-buffers=10', exact=True),
     run(PAGE, "set-ambiguous", "^mixtape run --set q.max-size-buffers=5", exact=True),
+    run(PAGE, "set-boolean", "^mixtape run --events jsonl --set i.silent=off", exact=True),
+    run(PAGE, "set-boolean-bad", "^mixtape run --set i.silent=maybe", exact=True),
     # --- http
     run(
         PAGE,

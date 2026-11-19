@@ -4,6 +4,7 @@ from tests.doc_samples import Sample
 
 from . import (
     cli,
+    features,
     graphs,
     http,
     index,
@@ -19,6 +20,7 @@ SAMPLES: list[Sample] = [
     *readme.SAMPLES,
     *index.SAMPLES,
     *cli.SAMPLES,
+    *features.SAMPLES,
     *library.SAMPLES,
     *http.SAMPLES,
     *perf.SAMPLES,

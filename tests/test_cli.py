@@ -235,6 +235,18 @@ def test_http_port_in_use(capsys: pytest.CaptureFixture[str]) -> None:
     )
 
 
+def test_http_address_that_is_not_this_machines(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["run", "--http", "192.0.2.1:8047", "fakesink"]) == 1  # TEST-NET: never local
+    assert capsys.readouterr().err.endswith(
+        "\nerror: 192.0.2.1 is not an address of this machine: "
+        "use 127.0.0.1 for this machine only, or 0.0.0.0 for all its addresses\n"
+    )
+    assert main(["run", "--json", "--http", "192.0.2.1:8047", "fakesink"]) == 1
+    warning, error = map(json.loads, capsys.readouterr().err.splitlines())  # then the error
+    assert warning["warning"]["code"] == "unauthenticated"
+    assert error["error"]["code"] == "listen_failed"
+
+
 def test_allow_host_needs_http(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["run", "--allow-host", "box.example", "fakesink"]) == 2
     assert capsys.readouterr().err.startswith("error: --allow-host needs --http: ")

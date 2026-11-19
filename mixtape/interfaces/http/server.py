@@ -38,8 +38,10 @@ class Listening:
 
 def _bind(host: str, port: int) -> socket.socket:
     """Bind the listening socket ourselves: a port in use is an OSError here, where uvicorn
-    would log it and `sys.exit`."""
+    would log it and `sys.exit`. A name that does not resolve is a `socket.gaierror`, which
+    `socket.create_server` would turn into a plain `OSError`."""
     family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    socket.getaddrinfo(host, port, family, socket.SOCK_STREAM)
     return socket.create_server((host, port), family=family)
 
 

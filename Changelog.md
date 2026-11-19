@@ -92,6 +92,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the web assets and uPlot are in `mixtape/web/`.
 
 ### Fixed
+- `mixtape run --http` says why it cannot listen in a sentence, with a hint, for an address
+  that is not this machine's, a name that does not resolve and an address family it does not
+  support (no IPv6), as it did for a port in use; it was `[Errno 49] Can't assign requested
+  address (while attempting to bind on address …)`. The `listen_failed` code and the exit
+  status 1 are the same.
 - `/openapi.json` has the version of mixtape, not `0.1.0`, and documents the error body the
   server sends (`detail`, `code`, `hint`, `errors` for an invalid value; 403, 404, 409, 422 and
   500) as one `ErrorBody` schema, instead of FastAPI's `HTTPValidationError`.

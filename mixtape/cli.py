@@ -14,6 +14,7 @@ import math
 import os
 import re
 import signal
+import socket
 import sys
 import urllib.parse
 from collections.abc import AsyncIterator, Iterable, Sequence
@@ -1137,11 +1138,31 @@ async def _play(
     except OSError as exc:  # --http cannot listen
         if http is None:
             raise
-        if exc.errno == errno.EADDRINUSE:
+        host = http[0]
+        if isinstance(exc, socket.gaierror):  # before errno: its own numbers are not errno's
             _fail(
-                f"{http[0]}:{http[1]} is in use (is another mixtape run --http running?)",
+                f"{host} cannot be resolved",
+                "listen_failed",
+                "use an IP address, or a name this machine knows, as in --http 127.0.0.1:PORT",
+            )
+        elif exc.errno == errno.EADDRINUSE:
+            _fail(
+                f"{host}:{http[1]} is in use (is another mixtape run --http running?)",
                 "address_in_use",
                 "choose another port with --http PORT",
+            )
+        elif exc.errno == errno.EADDRNOTAVAIL:
+            _fail(
+                f"{host} is not an address of this machine",
+                "listen_failed",
+                "use 127.0.0.1 for this machine only, or 0.0.0.0 for all its addresses",
+            )
+        elif exc.errno == errno.EAFNOSUPPORT:
+            family = "IPv6" if ":" in host else "this address family"
+            _fail(
+                f"this machine cannot listen on {host}: it has no support for {family}",
+                "listen_failed",
+                "use an IPv4 address, as in --http 127.0.0.1:PORT",
             )
         else:
             _fail(exc, "listen_failed")

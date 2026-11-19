@@ -131,6 +131,10 @@ Several folders join with `:`, for example the Rust plugins and gst-c-crash:
 Every command and program in `docs/` and the README runs in the test suite: see
 `tests/doc_samples.py` for the rules, and `tests/samples/` for the sample of each page.
 
+A sample that needs a tool or a GStreamer element the machine lacks skips. With
+`MIXTAPE_REQUIRE_ALL=1` it fails instead; CI sets it in the jobs that install everything (`rs`
+and macOS), so they cannot pass by skipping. A sample for another platform still skips.
+
 ## .ultimate
 
 `.ultimate/` configures [Ultimate](https://github.com/HazAT/ultimate), the coding agent the

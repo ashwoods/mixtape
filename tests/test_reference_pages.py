@@ -182,7 +182,7 @@ def test_fields_are_those_the_code_writes(written: dict[str, Path]) -> None:
     assert set(json.loads(samples[0])) == set(fields)
     windows = (run / "windows.jsonl").read_text().splitlines()
     assert set(json.loads(windows[0])) == set(Window.model_fields)
-    csv = (run / "queue.fill.csv").read_text().splitlines()[0]
+    csv = (run / "process.cpu.csv").read_text().splitlines()[0]  # a core tracer's, not rs
     assert csv == "t_ns,subject,value"
     assert set(csv.split(",")) == set(fields) - {"metric"}
 

@@ -326,8 +326,9 @@ exit status 2
 
 ### Booleans { #booleans }
 
-A boolean property takes `true` or `false`, `yes` or `no`, `on` or `off`, `1` or `0`, and `t` or
-`f`, in any case, and refuses anything else. `identity`'s `silent` is on by default:
+A boolean property takes `true` or `false`, `yes` or `no`, `on` or `off`, `1` or `0`, `t` or `f`
+and `y` or `n`, in any case, and refuses anything else; in JSON, also the numbers `1` and `0`.
+`identity`'s `silent` is on by default:
 
 ```console
 $ mixtape run --events jsonl --set i.silent=off \

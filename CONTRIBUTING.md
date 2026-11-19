@@ -77,8 +77,8 @@ the marker.
 
 A doc sample sets `flaky=` and `out_of_time=` on its `Sample`. The page's block is still checked
 strictly; only the run's timing bounds, a run over its timeout, the program printing its
-out-of-time line, or a server (`hangs=True` and `exact=True`, marked flaky without `flaky=`) printing nothing
-before its timeout are an xfail.
+out-of-time line, or a server printing nothing before its timeout are an xfail. A server's
+sample (`hangs=True` and `exact=True`) is flaky even without `flaky=`.
 
 These tests may be flaky:
 

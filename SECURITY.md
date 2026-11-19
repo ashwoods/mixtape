@@ -16,5 +16,5 @@ design, not a vulnerability.
 
 The server refuses a request whose `Origin` is not its `Host`, or whose `Host` is a DNS name
 other than this machine's, so a web page you visit cannot control a player on your machine by a
-cross-origin request or by DNS rebinding. A way around those checks is a vulnerability: please report it.
-[Security](https://shashi.to/mixtape/http/#security) in the HTTP page has the details.
+cross-origin request or by DNS rebinding. A way around those checks is a vulnerability: please
+report it. [Security](https://shashi.to/mixtape/http/#security) in the HTTP page has the details.

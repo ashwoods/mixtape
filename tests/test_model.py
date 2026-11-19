@@ -262,6 +262,8 @@ async def test_out_of_range_raises_and_keeps_the_old_value(Gst):
 async def test_a_glib_warning_while_setting_raises(Gst):
     # a URI the element accepts as a string but whose port it passes on as 0 to a child:
     # GLib reports that child's out of range `port` as a warning, not an exception
+    if Gst.ElementFactory.find("rtpsrc") is None:
+        pytest.skip("needs rtpsrc (gst-plugins-bad)")
     player = Player.from_description("rtpsrc name=r ! fakesink")
     await player.set("r.uri", "rtp://127.0.0.1:5004")
     with pytest.raises(InvalidValueError, match="out of range for property 'port'"):

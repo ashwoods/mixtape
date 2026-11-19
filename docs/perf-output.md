@@ -25,7 +25,9 @@ files of the session beside them. A test that ran no pipeline has no folder.
 
 A run is written to `DIR`. In a session, the folder of a test is `DIR/<folder>/`, where
 `folder` is the field of its entry in `index.json`: the test's id made readable: `::`
-becomes `__`, `/` becomes `.` and other unusual characters become `_`.
+becomes `__`, `/` becomes `.` and other unusual characters become `_`. A name longer than 120
+characters is cut to 100 and ends with `-` and 10 hex digits of a hash of the id; a name that
+another test's folder already has (ignoring case) gets `-2`, `-3`… added.
 
 `samples.jsonl` and the CSV files are written by `perf,out=DIR` always, and by the pytest
 plugin only with [`--mixtape-perf-samples`](pytest-plugin.md#options). Writing a run first

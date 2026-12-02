@@ -36,6 +36,7 @@ if TYPE_CHECKING:
     from .client import ClientError
     from .events import EventStream
     from .exceptions import MixTapeError, PlayerPipelineError
+    from .interfaces.assistant import Assistant
     from .interfaces.messages import EventEncoder
     from .player import Player
     from .spec import PropSpec
@@ -298,6 +299,17 @@ def run(
             "authentication: anyone who can reach the server can control the player",
         ),
     ] = None,
+    assistant_model: Annotated[
+        str | None,
+        typer.Option(
+            "--assistant",
+            metavar="MODEL",
+            show_default=False,
+            help="chat with an LLM about the running pipeline on the page (needs the assistant "
+            "extra); MODEL is a pydanticAI model name such as anthropic:claude-sonnet-4-5, with "
+            "its API key in the environment; loopback only",
+        ),
+    ] = None,
     timeout: Annotated[
         float | None,
         typer.Option(
@@ -332,8 +344,12 @@ def run(
 ) -> int:
     global _as_json
     _as_json = as_json
-    if allow_host and http is None:
-        _fail("--allow-host needs --http", "usage", "'mixtape run --help' shows the usage")
+    for option, given in (("--allow-host", allow_host), ("--assistant", assistant_model)):
+        if given and http is None:
+            _fail(f"{option} needs --http", "usage", "'mixtape run --help' shows the usage")
+            return EXIT_USAGE
+    if assistant_model is not None and allow_host:
+        _fail("--assistant cannot be used with --allow-host", "assistant_not_loopback", LOOPBACK)
         return EXIT_USAGE
     if (code := _start(ctx, verbose)) is not None:  # before the extra: it imports gi too
         return code
@@ -343,9 +359,20 @@ def run(
         except ImportError:
             _fail("--http needs the http extra", "missing_extra", "pip install 'mixtape[http]'")
             return EXIT_USAGE
+    if assistant_model is not None and not _assistant_usable(http):
+        return EXIT_USAGE
     player = _load_player(target, expose_all, feature or [])
     if player is None:
         return EXIT_USAGE
+    assistant: Assistant | None = None
+    if assistant_model is not None:
+        from .interfaces.assistant import Assistant  # `_assistant_usable` has checked it
+
+        try:
+            assistant = Assistant(player, assistant_model)
+        except Exception as exc:  # pydanticAI's: an unknown provider, a missing API key
+            _fail(f"--assistant {assistant_model}: {exc}", "assistant_model")
+            return EXIT_USAGE
     play = _play(
         player,
         verbose + ctx.meta[_VERBOSE],
@@ -354,8 +381,37 @@ def run(
         allowed_hosts=allow_host or (),
         timeout=timeout,
         events=events is not None,
+        assistant=assistant,
     )
     return asyncio.run(play)
+
+
+LOOPBACK = (
+    "the assistant listens on this machine only, as --http PORT does (127.0.0.1); from "
+    "another one, open an SSH tunnel: ssh -L PORT:127.0.0.1:PORT host"
+)
+
+
+def _assistant_usable(http: HttpAddress | None) -> bool:
+    """Whether `--assistant` can run with `--http`: on a loopback address, with its extra.
+    Prints why not."""
+    from .interfaces.http.security import is_loopback  # `run` has checked the http extra
+
+    if http is None or not is_loopback(http.host):
+        host = http.host if http is not None else None
+        message = f"--assistant needs --http on a loopback address, not {host}"
+        _fail(message, "assistant_not_loopback", LOOPBACK)
+        return False
+    try:
+        importlib.import_module("mixtape.interfaces.assistant")
+    except ImportError:
+        _fail(
+            "--assistant needs the assistant extra",
+            "missing_extra",
+            "pip install 'mixtape[assistant]'",
+        )
+        return False
+    return True
 
 
 def _assignments(texts: Sequence[str] | None) -> list[tuple[str, str]]:
@@ -1054,13 +1110,15 @@ async def _play(
     allowed_hosts: Sequence[str] = (),
     timeout: float | None = None,
     events: bool = False,
+    assistant: Assistant | None = None,
 ) -> int:
     """Play until EOS, stopping with an EOS on the first SIGINT or SIGTERM, or once `timeout`
     seconds have passed, and at once on the second. Returns the exit code.
 
     With `http` (host, port) it serves the player instead, accepting the `allowed_hosts` in
     the Host header besides this machine's, and neither an EOS nor an error ends it: only the
-    first interrupt or the timeout does, once the player has stopped.
+    first interrupt or the timeout does, once the player has stopped. The `assistant` is
+    served with it.
     With `events`, it prints the snapshot and then every event as JSON lines on stdout."""
     from gi.repository import Gst
 
@@ -1133,7 +1191,8 @@ async def _play(
                 if timer is not None:  # it came first: the teardown is not the timeout's
                     timer.cancel()
             else:
-                async with _serving(player, *http, allowed_hosts, verbose, interrupted):
+                serving = _serving(player, *http, allowed_hosts, verbose, interrupted, assistant)
+                async with serving:
                     await interrupted.wait()
                     assert stopping is not None
                     await stopping
@@ -1224,6 +1283,7 @@ async def _serving(
     allowed_hosts: Sequence[str],
     verbose: int,
     stopping: asyncio.Event,
+    assistant: Assistant | None = None,
 ) -> AsyncIterator[None]:
     """Serve the player over HTTP and play it, until the block ends. Errors of the pipeline
     are printed and leave the server up, so a page can play again. `stopping` is set once
@@ -1243,12 +1303,17 @@ async def _serving(
             print(f"warning: {warning}", file=sys.stderr)
     log_level = ("warning", "info", "debug")[min(verbose, 2)]
     async with serve(
-        player, host, port, allowed_hosts=allowed_hosts, log_level=log_level
+        player, host, port, allowed_hosts=allowed_hosts, log_level=log_level, assistant=assistant
     ) as listening:
-        if _as_json:
-            _print_json({"url": listening.url})  # it is ready: a program can connect
+        if _as_json:  # it is ready: a program can connect
+            ready: dict[str, str] = {"url": listening.url}
+            if assistant is not None:
+                ready["assistant"] = assistant.model
+            _print_json(ready)
         else:
             print(f"Serving on {listening.url}", file=sys.stderr)
+            if assistant is not None:
+                print(f"Assistant: {assistant.model}", file=sys.stderr)
         stream = player.events()
         reporter = asyncio.create_task(_report_errors(stream, verbose))
         try:

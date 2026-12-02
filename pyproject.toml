@@ -41,6 +41,13 @@ http = [
     "uvicorn>=0.29",  # Server.capture_signals
     "websockets>=13",
 ]
+# `mixtape run --http PORT --assistant MODEL`: a chat on the page about the running pipeline.
+# pydanticAI makes no intentional breaking changes in minor releases; tests/test_pydantic_ai.py
+# checks the names the assistant imports.
+assistant = [
+    "mixtape[http]",
+    "pydantic-ai-slim[anthropic,openai]>=2.77,<3",
+]
 
 [project.scripts]
 mixtape = "mixtape.cli:main"
@@ -63,7 +70,7 @@ Changelog = "https://github.com/ashwoods/mixtape/blob/main/Changelog.md"
 [dependency-groups]
 dev = [
     "httpx",
-    "mixtape[http]",
+    "mixtape[http,assistant]",
     { include-group = "docs" },
     "mypy",
     # <9.2 until a pytest-xdist after 3.8.0: on 9.2 its --dist loadgroup runs the tests of one

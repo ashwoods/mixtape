@@ -8,7 +8,7 @@ import importlib.metadata
 import importlib.resources
 import json
 from collections.abc import Awaitable, Callable, Collection
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastapi import FastAPI, Request, Response, WebSocket
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
@@ -23,6 +23,9 @@ from ..values import read_values, set_values
 from .errors import INTERNAL_ERROR, describe_error, error_responses
 from .security import allowed_host_names, check_headers, is_loopback
 from .ws import serve_events
+
+if TYPE_CHECKING:  # the assistant extra's, imported only when there is one
+    from ..assistant import Assistant
 
 STATIC = {
     "mixtape.css": ("web/mixtape.css", "text/css"),
@@ -55,15 +58,29 @@ async def _json_object(request: Request) -> dict[str, Any]:
 
 
 def create_app(
-    player: Player, *, host: str = "127.0.0.1", allowed_hosts: Collection[str] = ()
+    player: Player,
+    *,
+    host: str = "127.0.0.1",
+    allowed_hosts: Collection[str] = (),
+    assistant: "Assistant | None" = None,
 ) -> FastAPI:
     """The app of `player`. `host` is the address the server binds to: on a loopback one,
     requests must also name this machine in their Host header (see `security`).
     `allowed_hosts` are more names that the Host may have, as a reverse proxy's: it is not
     authentication. Raises `TypeError` for one `str` instead of a collection, and `ValueError`
-    for a name that no Host header can have: with a scheme, a port or a path."""
+    for a name that no Host header can have: with a scheme, a port or a path.
+
+    With an `assistant` (the assistant extra's), the page has a chat with it, on the WebSocket
+    `/api/assistant/chat`, and its `api` tool calls this app. It raises `ValueError` unless
+    `host` is a loopback address and there are no `allowed_hosts`: the chat spends the user's
+    API key and changes the pipeline."""
     allowed = allowed_host_names(allowed_hosts)
     loopback = is_loopback(host)
+    if assistant is not None and (not loopback or allowed):
+        raise ValueError(
+            "The assistant is served only on a loopback address, with no allowed hosts: "
+            f"not on {host!r}" + (f" with {sorted(allowed)}" if allowed else "")
+        )
     spec = player.describe()
     app = FastAPI(title=spec.name, version=importlib.metadata.version("mixtape"))
 
@@ -217,5 +234,26 @@ def create_app(
     @app.websocket("/api/events")
     async def events(websocket: WebSocket) -> None:
         await serve_events(websocket, player, loopback=loopback, allowed_hosts=allowed)
+
+    @app.get("/api/assistant", include_in_schema=False)
+    async def assistant_info() -> JSONResponse:
+        """The assistant's model and the changes it can undo: whether the page has a chat."""
+        if assistant is None:
+            body = {
+                "detail": "This server has no assistant",
+                "code": "no_assistant",
+                "hint": "start it with mixtape run --http PORT --assistant MODEL",
+            }
+            return JSONResponse(body, status_code=404)
+        return JSONResponse({"model": assistant.model, "changes": len(assistant.journal)})
+
+    if assistant is not None:
+        from ..assistant.chat import serve_chat
+
+        assistant.app = app
+
+        @app.websocket("/api/assistant/chat")
+        async def chat(websocket: WebSocket) -> None:
+            await serve_chat(websocket, assistant, loopback=loopback, allowed_hosts=allowed)
 
     return app

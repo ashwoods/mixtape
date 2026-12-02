@@ -297,6 +297,73 @@ def test_allow_host_needs_http(capsys: pytest.CaptureFixture[str]) -> None:
     assert capsys.readouterr().err.startswith("error: --allow-host needs --http: ")
 
 
+LOOPBACK_HINT = (
+    "the assistant listens on this machine only, as --http PORT does (127.0.0.1); from "
+    "another one, open an SSH tunnel: ssh -L PORT:127.0.0.1:PORT host\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("options", "error"),
+    [
+        ([], "error: --assistant needs --http: 'mixtape run --help' shows the usage\n"),
+        (
+            ["--http", "0.0.0.0:0"],
+            "error: --assistant needs --http on a loopback address, not 0.0.0.0: " + LOOPBACK_HINT,
+        ),
+        (
+            ["--http", "0", "--allow-host", "box.example"],
+            "error: --assistant cannot be used with --allow-host: " + LOOPBACK_HINT,
+        ),
+    ],
+    ids=["no-http", "all-addresses", "allow-host"],
+)
+def test_assistant_is_refused_off_loopback(
+    options: list[str], error: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["run", *options, "--assistant", "test", "fakesink"]) == 2
+    assert capsys.readouterr().err == error
+
+
+def test_assistant_needs_the_extra(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setitem(sys.modules, "mixtape.interfaces.assistant", None)  # as if not installed
+    assert main(["run", "--http", "0", "--assistant", "test", "fakesink"]) == 2
+    assert capsys.readouterr().err == (
+        "error: --assistant needs the assistant extra: pip install 'mixtape[assistant]'\n"
+    )
+
+
+def test_assistant_with_a_model_pydantic_ai_cannot_make(capsys: pytest.CaptureFixture[str]) -> None:
+    pytest.importorskip("pydantic_ai")
+    assert main(["run", "--http", "0", "--assistant", "nope:x", "fakesink"]) == 2
+    assert capsys.readouterr().err == "error: --assistant nope:x: Unknown model: nope:x\n"
+    assert main(["run", "--json", "--http", "0", "--assistant", "nope:x", "fakesink"]) == 2
+    assert json.loads(capsys.readouterr().err)["error"]["code"] == "assistant_model"
+
+
+def test_assistant_is_served_with_its_model(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pytest.importorskip("pydantic_ai")
+    from mixtape.features.perf.reader import RingTail
+    from mixtape.interfaces import assistant
+
+    tail = RingTail(None, list, poll=3600)  # not the process's ring buffer logger
+    monkeypatch.setattr(assistant, "shared_tail", lambda: tail)
+    argv = ["run", "--timeout", "1", "--http", "0", "--assistant", "test", "fakesink"]
+    try:
+        assert main(argv) == 124
+        err = capsys.readouterr().err
+        assert re.match(r"Serving on http://127.0.0.1:\d+\nAssistant: test\n", err), err
+        assert main([*argv, "--json"]) == 124
+        ready = json.loads(capsys.readouterr().out.splitlines()[0])
+        assert ready["assistant"] == "test" and ready["url"].startswith("http://127.0.0.1:")
+    finally:
+        tail.close()
+
+
 def test_an_abbreviated_option_is_refused(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["inspect", "--js", PIPELINE]) == 2
     err = capsys.readouterr().err

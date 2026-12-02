@@ -184,6 +184,11 @@ def test_a_trial_is_refused_or_fails_before_anything_changes() -> None:
         out["empty"] = await failure(set={})
         out["unknown"] = await failure(set={PATH: 7, "q.nope": 1})
         out["value"] = player.get(PATH)
+        try:  # rejected after the first is set: that one is put back
+            await trial(set={PATH: 7, "q.max-size-time": "long"}, seconds=0.1, settle=0)
+        except Exception as exc:
+            out["rejected"] = type(exc).__name__
+        out["value_after_rejected"] = player.get(PATH)
 
         first = asyncio.create_task(trial(set={PATH: 7}, seconds=0.2, settle=0))
         await changed()
@@ -197,6 +202,7 @@ def test_a_trial_is_refused_or_fails_before_anything_changes() -> None:
     """)
     assert "No values to try" in out["empty"]
     assert "q.nope" in out["unknown"] and out["value"] == 200
+    assert out["rejected"] == "InvalidValueError" and out["value_after_rejected"] == 200
     assert "already running" in out["second"] and out["first"] is False
     assert out["unavailable"] is None
     assert "not playing" in out["paused"] and out["after"] == 200

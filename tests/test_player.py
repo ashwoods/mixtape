@@ -345,6 +345,59 @@ async def test_a_play_right_after_an_error_wins_over_the_stop_it_queued():
 
 
 @pytest.mark.asyncio
+async def test_a_state_on_the_bus_before_a_queued_play_does_not_end_its_wait():
+    # a live sink commits PLAYING late: its message came after the play behind the error's NULL
+    async with Player.from_description("videotestsrc name=src is-live=true ! fakesink") as player:
+        await bounded(player.play())
+        stream = player.events()
+        set_state, null = player.pipeline.set_state, threading.Event()
+
+        def late_null(state: Gst.State) -> Gst.StateChangeReturn:
+            if state == Gst.State.NULL:
+                null.wait(5)
+            return set_state(state)
+
+        player.pipeline.set_state = late_null
+        post_error(player.pipeline)
+        while player.error is None:
+            await asyncio.sleep(0)
+        play = asyncio.create_task(player.play())  # behind the NULL the error queued
+        while not player._machine._state_waiters:
+            await asyncio.sleep(0)
+        message = Gst.Message.new_state_changed(
+            player.pipeline, Gst.State.PAUSED, Gst.State.PLAYING, Gst.State.VOID_PENDING
+        )
+        player.pipeline.post_message(message)
+        await wait_for_event(stream, StateChanged)  # PLAYING still, before the NULL
+        null.set()
+        await bounded(play)
+        assert (player.state, player.error) == (Gst.State.PLAYING, None)
+
+
+@pytest.mark.asyncio
+async def test_a_play_ends_on_a_state_that_came_before_its_change_returned():
+    async with Player.from_description("videotestsrc is-live=true ! fakesink") as player:
+        stream = player.events()
+        set_state, played = player.pipeline.set_state, threading.Event()
+
+        def late_return(state: Gst.State) -> Gst.StateChangeReturn:
+            ret = set_state(state)
+            played.wait(5)  # the loop handles the PLAYING before the change is done
+            return ret
+
+        async def published() -> None:
+            while (await wait_for_event(stream, StateChanged)).new != Gst.State.PLAYING:
+                pass
+            played.set()
+
+        player.pipeline.set_state = late_return
+        watch = asyncio.create_task(published())
+        await bounded(player.play())
+        await watch
+        assert player.state == Gst.State.PLAYING
+
+
+@pytest.mark.asyncio
 async def test_play_until_eos_raises_on_an_error_pipeline(error_pipeline):
     async with Player(error_pipeline) as player:
         with pytest.raises(PlayerPipelineError):

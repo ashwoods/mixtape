@@ -110,6 +110,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with `state_timeout=0.5`). The waits the error ends fail, and the `ElementError` event is
   published, once the NULL finished, or after `Player.state_timeout` with the player stuck:
   `play()` and the like raise `PlayerSetStateError` until it is not.
+- A `play()` queued behind another change, such as the NULL an error queued, waits for its own
+  change: a live sink's late PLAYING from before that change ended it, and `play()` returned
+  with the pipeline still `PAUSED` on its way to `PLAYING`.
 - The pauses and plays that the player does on BUFFERING and CLOCK_LOST messages run on that
   worker thread too, not on the loop.
 - A player used again after its loop was closed without cancelling its tasks (`play_until_eos()`

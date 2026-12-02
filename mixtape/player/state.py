@@ -76,7 +76,10 @@ class StateMachine:
         self._live = False
         self._buffering = False
         self._eos = False  # the pipeline reached EOS and has not gone down since
-        self._state_waiters: list[tuple[Gst.State, asyncio.Future[None]]] = []
+        # a state, its wait and the change it waits for
+        self._state_waiters: list[
+            tuple[Gst.State, asyncio.Future[None], concurrent.futures.Future[_Changed]]
+        ] = []
         self._eos_waiters: list[asyncio.Future[None]] = []
         self._reports: list[Callable[[], None]] = []  # the errors that wait for their NULL
 
@@ -131,7 +134,7 @@ class StateMachine:
 
     def take_waiters(self) -> list[asyncio.Future[None]]:
         """The waits for a state or an EOS, which the machine no longer holds."""
-        waiters = [future for _, future in self._state_waiters] + self._eos_waiters
+        waiters = [future for _, future, _ in self._state_waiters] + self._eos_waiters
         self._state_waiters.clear()
         self._eos_waiters.clear()
         return waiters
@@ -169,10 +172,10 @@ class StateMachine:
             self._error = None  # started again: the error is history
         error = self._error
         future = asyncio.get_running_loop().create_future()
-        waiter = (state, future)
+        call = self._change(state)
+        waiter = (state, future, call)
         self._state_waiters.append(waiter)
         try:
-            call = self._change(state)
             change = asyncio.wrap_future(call)
             downward = state in (Gst.State.NULL, Gst.State.READY)
             bounded = downward or queued  # one behind a change that hangs hangs too
@@ -191,6 +194,8 @@ class StateMachine:
             elif ret == Gst.StateChangeReturn.NO_PREROLL:
                 self._live = True
             if ret == Gst.StateChangeReturn.ASYNC:
+                if not future.done() and self._at(state):  # came before `call` was done
+                    future.set_result(None)
                 await future
             elif ret == Gst.StateChangeReturn.FAILURE:
                 failed: MixTapeError = self._failed(state)  # before a NULL resets them
@@ -394,7 +399,7 @@ class StateMachine:
 
     def _interrupt_waits(self, state: Gst.State) -> None:
         """Fail the waits a change to `state` ends: other targets, and EOS on NULL."""
-        futures = [future for target, future in self._state_waiters if target != state]
+        futures = [future for target, future, _ in self._state_waiters if target != state]
         if state == Gst.State.NULL:
             futures += self._eos_waiters
         error = PlayerSetStateError(f"Interrupted by a change to {state.value_nick}")
@@ -420,7 +425,7 @@ class StateMachine:
         logger.error("Error from element %s: %s (%s)", source, gerror.message, debug)
         self._target = Gst.State.NULL
         self._live = self._buffering = self._eos = False
-        waiters = [future for _, future in self._state_waiters] + self._eos_waiters
+        waiters = [future for _, future, _ in self._state_waiters] + self._eos_waiters
         self._state_waiters.clear()  # the error's: an EOS or state still on the bus before the
         self._eos_waiters.clear()  # NULL flushes it does not end them (basesrc posts an EOS)
         call = self._set_null()
@@ -480,13 +485,18 @@ class StateMachine:
             return
         old, new, pending = message.parse_state_changed()
         logger.debug("State changed from %s to %s", old.value_nick, new.value_nick)
-        if pending == Gst.State.VOID_PENDING:
-            _, state, still_pending = self._host.pipeline.get_state(0)  # the message may be stale
-            for target, future in self._state_waiters:
-                if target == new == state and still_pending == pending and not future.done():
+        if pending == Gst.State.VOID_PENDING and self._at(new):  # the message may be stale
+            for target, future, call in self._state_waiters:
+                # before its change ran, the state is the one before a change queued ahead
+                if target == new and call.done() and not future.done():
                     future.set_result(None)
         self._host._publish(events.StateChanged(old, new, pending))
         self._host._shape_changed()  # a missed signal shows by the next state at the latest
+
+    def _at(self, state: Gst.State) -> bool:
+        """Whether the pipeline is in `state`, with no change pending"""
+        _, now, pending = self._host.pipeline.get_state(0)
+        return now == state and pending == Gst.State.VOID_PENDING
 
     def on_clock_lost(self) -> None:
         if self._target == Gst.State.PLAYING:

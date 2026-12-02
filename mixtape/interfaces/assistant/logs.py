@@ -48,6 +48,8 @@ TEXT_CAP = 500
 """Characters of an entry's text"""
 LIMIT = 200
 """The most entries one call returns"""
+BUDGET = 16_000
+"""Characters of the entries one call returns: the oldest are left out beyond it"""
 MAX_SECONDS = 60.0
 """The longest a raised debug level lasts"""
 SAFE_LEVEL = 4
@@ -140,23 +142,24 @@ class LogStore:
         entries = [e for e in entries if e.level <= LEVELS[level]]
         if since is not None:
             entries = [e for e in entries if e.t >= now - since]
-        if match:
-            try:
-                pattern = re.compile(match, re.IGNORECASE)
-            except re.error:
-                pattern = re.compile(re.escape(match), re.IGNORECASE)
-            entries = [e for e in entries if pattern.search(e.text)]
-        limit = max(1, min(limit, LIMIT))
-        shown = entries[-limit:]
-        lines = [
-            f"{len(entries)} entries matched, showing the last {len(shown)}, newest last; "
-            f"times are seconds since the assistant started, now +{now - self.start:.3f}s"
-        ]
-        for e in shown:
+        if match:  # a substring, not a regular expression, which could take the loop for long
+            needle = match.casefold()
+            entries = [e for e in entries if needle in e.text.casefold()]
+        shown: list[str] = []
+        size = 0
+        for e in reversed(entries[-max(1, min(limit, LIMIT)) :]):
             text = e.text.replace("\n", " | ")
             label = LABELS.get(e.level, str(e.level))
-            lines.append(f"+{e.t - self.start:.3f}s {e.source} {label} {text}")
-        return "\n".join(lines)
+            line = f"+{e.t - self.start:.3f}s {e.source} {label} {text}"
+            if size + len(line) > BUDGET:
+                break
+            shown.append(line)
+            size += len(line) + 1
+        header = (
+            f"{len(entries)} entries matched, showing the last {len(shown)}, newest last; "
+            f"times are seconds since the assistant started, now +{now - self.start:.3f}s"
+        )
+        return "\n".join([header, *reversed(shown)])
 
 
 class _Handler(logging.Handler):
@@ -197,6 +200,14 @@ def parse_levels(text: str) -> list[tuple[str, int]]:
     return entries
 
 
+def _tracer_level() -> Gst.DebugLevel | None:
+    """The level of the `GST_TRACER` category, or None before it exists."""
+    for category in Gst.debug_get_all_categories():
+        if category.get_name() == TRACER:
+            return category.get_threshold()
+    return None
+
+
 class DebugLevels:
     """GStreamer debug levels raised for a while: each category's goes back by itself, to what
     the user's `GST_DEBUG` set, when its time is up. One timer per category: setting it again
@@ -218,13 +229,17 @@ class DebugLevels:
 
     def _reset(self, name: str) -> None:
         """Remove the level of `name`, then set again the user's `GST_DEBUG`, which that
-        removed when it named the same category, and the levels still raised."""
+        removed when it named the same category, and the levels still raised. `GST_TRACER`
+        keeps its level: perf sets it, and a wildcard of `GST_DEBUG` set again would lower it."""
+        tracer = _tracer_level()
         self._timers.pop(name, None)
         Gst.debug_unset_threshold_for_name(name)
         if env := os.environ.get("GST_DEBUG"):
             Gst.debug_set_threshold_from_string(env, False)
         for other, (level, _) in self._timers.items():
             Gst.debug_set_threshold_for_name(other, Gst.DebugLevel(level))
+        if tracer is not None and _tracer_level() != tracer:
+            Gst.debug_set_threshold_for_name(TRACER, tracer)
 
     @property
     def raised(self) -> dict[str, int]:

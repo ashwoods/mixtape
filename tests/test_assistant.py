@@ -6,6 +6,10 @@ import contextlib
 import io
 import json
 import logging
+import os
+import subprocess
+import sys
+import textwrap
 from collections.abc import AsyncIterator, Callable
 from typing import Any
 
@@ -22,7 +26,7 @@ from mixtape import Player, command
 from mixtape.features.perf.reader import RingTail
 from mixtape.interfaces.assistant import Assistant
 from mixtape.interfaces.assistant.api import RESULT_CAP, cap, refusal
-from mixtape.interfaces.assistant.logs import TEXT_CAP, LogStore, parse_levels
+from mixtape.interfaces.assistant.logs import BUDGET, TEXT_CAP, LogStore, parse_levels
 from mixtape.interfaces.http import create_app, serve
 from tests.test_perf import Rings, other, ring_tail
 
@@ -338,6 +342,51 @@ def test_the_store_reads_continued_lines_and_caps_the_text() -> None:
     text = store.query("gst")
     kept = "x" * (TEXT_CAP - len(start))
     assert text.splitlines()[1].endswith(" gst WARN cat file.c:1:func:<obj> multi | line | " + kept)
+
+
+def test_the_store_answers_the_newest_entries_within_its_budget() -> None:
+    store = LogStore()
+    for n in range(200):
+        store.add("python", 2, f"{n:03} " + "x" * 400)
+    store.add("python", 2, "(A+)+$ is no pattern")
+    text = store.query(limit=200)
+    lines = text.splitlines()
+    assert len(text) <= BUDGET + len(lines[0]) + 1
+    assert lines[0].startswith(f"201 entries matched, showing the last {len(lines) - 1},")
+    assert lines[-1].endswith("(A+)+$ is no pattern") and 30 < len(lines) < 50
+    assert store.query(match="(a+)+$").splitlines()[0].startswith("1 entries matched")
+
+
+def test_a_reset_debug_level_leaves_perfs_tracer_level() -> None:
+    """In a process of its own, as perf's collector sets it: a wildcard of the user's
+    GST_DEBUG, set again on the reset, does not lower GST_TRACER."""
+    script = textwrap.dedent("""
+        import asyncio
+        from gi.repository import Gst
+        from mixtape.interfaces.assistant.logs import DebugLevels, _tracer_level
+
+        async def main():
+            Gst.init(None)
+            Gst.debug_set_threshold_for_name("GST_TRACER", Gst.DebugLevel.TRACE)
+            levels = DebugLevels()
+            levels.set([("queue", 4)], 0.05)
+            await asyncio.sleep(0.2)
+            after_timer = _tracer_level()
+            levels.set([("queue", 4)], 10)
+            levels.close()
+            print(after_timer.value_nick, _tracer_level().value_nick)
+
+        asyncio.run(main())
+    """)
+    done = subprocess.run(
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        timeout=15,
+        env={**os.environ, "GST_DEBUG": "*:2"},
+    )
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.split() == ["trace", "trace"]
 
 
 @pytest.mark.asyncio

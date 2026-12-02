@@ -115,7 +115,7 @@ async def logs(
     Args:
         source: Only those of one source: python, bus or gst.
         level: The least severe level to show: error, warning, fixme, info, debug, log, trace.
-        match: Only the entries whose text matches this regular expression (or substring).
+        match: Only the entries whose text contains this, ignoring case.
         since: Only the entries of the last `since` seconds.
         limit: The most entries to show, the newest; at most 200.
         gst_debug: Raise GStreamer debug categories for `seconds`, as in GST_DEBUG:

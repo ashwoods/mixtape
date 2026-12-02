@@ -156,7 +156,9 @@ async def _wait(player: "Player", stream: events.EventStream, seconds: float) ->
 
 async def _revert(player: "Player", applied: dict[str, Any]) -> list[str]:
     """Put the values of `applied` back, the last first, whatever fails: the paths that could
-    not be reverted, logged."""
+    not be reverted, logged. It runs on cancellation too, inside an anyio cancel scope when
+    the app called the trial, which cancels every await that suspends: it relies on
+    `Player.set` setting at once, without suspending."""
     failed: list[str] = []
     while applied:
         path, value = applied.popitem()

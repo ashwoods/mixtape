@@ -31,6 +31,7 @@ STATIC = {
     "mixtape.css": ("web/mixtape.css", "text/css"),
     "graph.js": ("web/graph.js", "text/javascript"),
     "perf.js": ("web/perf.js", "text/javascript"),
+    "assistant.js": ("web/assistant.js", "text/javascript"),
     "uPlot.iife.min.js": ("web/vendor/uplot/uPlot.iife.min.js", "text/javascript"),
     "uPlot.min.css": ("web/vendor/uplot/uPlot.min.css", "text/css"),
 }

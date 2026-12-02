@@ -35,9 +35,10 @@ class Assistant:
     `anthropic:claude-sonnet-4-5` with its API key in the environment. Raises pydanticAI's
     error for a model it cannot make.
 
-    Give it to `serve` (or `create_app`), which starts it, `async with` or `start`/`close`:
-    it then keeps the process's logs, the bus events and GStreamer's debug lines from the
-    ring buffer logger's `tail` (the process's own unless given; the first use installs it)."""
+    Give it to `serve`, which starts it; with `create_app`, start it yourself, `async with` or
+    `start`/`close`. Started, it keeps the process's logs, the bus events and GStreamer's debug
+    lines from the ring buffer logger's `tail` (the process's own unless given; the first use
+    installs it)."""
 
     def __init__(self, player: Player, model: Model | str, *, tail: RingTail | None = None):
         self.player = player

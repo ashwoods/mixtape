@@ -105,8 +105,8 @@ To find out whether a change makes something better, the assistant runs
 [`perf.trial`](perf.md#trial): it sets the values, measures before, during and after, puts them
 back, and returns what changed and how much the measure moves on its own. It runs without
 asking: it puts the values back unless `keep` is true, and a kept trial is journaled for
-[undo](#undo). It needs the `perf` feature, as above; without it the
-command does not exist, and the overview says so.
+[undo](#undo). It needs the `perf` feature, as above; without it the command does not exist,
+and the overview says so.
 
 Stop, on the page, cancels a trial that is running, and the trial puts the values back.
 
@@ -195,5 +195,6 @@ be fooled by a log line: what limits a call that it should not make is the
 `mixtape run --assistant` builds an `Assistant(player, model)`, from `mixtape.interfaces.assistant`,
 and gives it to [`serve()`](http.md#in-code) as `assistant=`, which starts it with the server.
 `create_app()` takes the same argument, but does not start it: start it yourself with
-`async with assistant:`, or it keeps no logs or bus events. The `model` is a name, or a pydanticAI model you made yourself, which is how the tests
-of mixtape run it with a scripted model and no network.
+`async with assistant:`, or it keeps no logs or bus events. The `model` is a name, or a
+pydanticAI model you made yourself, which is how the tests of mixtape run it with a scripted
+model and no network.

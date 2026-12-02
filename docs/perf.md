@@ -339,8 +339,8 @@ Unless `keep` is true, the trial sets the values back, in reverse order, however
 - when a value is refused: those already set are put back, and the command fails with the
   refusal.
 
-When the pipeline stops playing, the trial fails with `The trial stopped, ` and the reason, as a command error
-(409 in the HTTP API). A value that cannot be put back is named in that error and logged. With
+When the pipeline stops playing, the trial fails with `The trial stopped, ` and the reason, as a
+command error (409 in the HTTP API). A value that cannot be put back is named in that error and logged. With
 `keep`, the values stay: `previous` has the ones to set back.
 
 Only one trial runs at a time, and it refuses to start when the pipeline is not playing or

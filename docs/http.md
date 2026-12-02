@@ -313,7 +313,7 @@ a player on your machine, by a cross-origin request or by DNS rebinding:
 - A request whose `Host` is a DNS name is refused with 403, except the loopback name and this
   machine's own name and the names you list with [`--allow-host`](#allow-host), so that a name
   that was rebound to your address does not pass. Bound to a loopback address, the `Host` must
-  be a loopback one as well.
+  be a loopback one as well, or a name you listed with `--allow-host`.
 - The WebSocket is checked the same way, and a connection that is refused gets a 403 at the
   handshake: it never opens.
 

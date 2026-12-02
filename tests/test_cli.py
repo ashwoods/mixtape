@@ -1,3 +1,4 @@
+import errno
 import json
 import logging
 import os
@@ -236,15 +237,59 @@ def test_http_port_in_use(capsys: pytest.CaptureFixture[str]) -> None:
 
 
 def test_http_address_that_is_not_this_machines(capsys: pytest.CaptureFixture[str]) -> None:
-    assert main(["run", "--http", "192.0.2.1:8047", "fakesink"]) == 1  # TEST-NET: never local
+    # TEST-NET: never local. The timeout ends it where a host binds any address
+    argv = ["run", "--timeout", "1", "--http", "192.0.2.1:8047", "fakesink"]
+    assert main(argv) == 1
     assert capsys.readouterr().err.endswith(
         "\nerror: 192.0.2.1 is not an address of this machine: "
         "use 127.0.0.1 for this machine only, or 0.0.0.0 for all its addresses\n"
     )
-    assert main(["run", "--json", "--http", "192.0.2.1:8047", "fakesink"]) == 1
+    assert main([*argv, "--json"]) == 1
     warning, error = map(json.loads, capsys.readouterr().err.splitlines())  # then the error
     assert warning["warning"]["code"] == "unauthenticated"
     assert error["error"]["code"] == "listen_failed"
+
+
+def test_http_name_that_does_not_resolve(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def refuse(*args: object, **kwargs: object) -> list[object]:
+        raise socket.gaierror(socket.EAI_NONAME, "nodename nor servname provided")
+
+    monkeypatch.setattr(socket, "getaddrinfo", refuse)
+    assert main(["run", "--timeout", "1", "--http", "nowhere.invalid:8047", "fakesink"]) == 1
+    assert capsys.readouterr().err.endswith(
+        "\nerror: nowhere.invalid cannot be resolved: use an IP address, or a name this "
+        "machine knows, as in --http 127.0.0.1:PORT\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("host", "family"), [("[::1]", "IPv6"), ("127.0.0.1", "this address family")]
+)
+def test_http_address_family_not_supported(
+    host: str, family: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def refuse(*args: object, **kwargs: object) -> socket.socket:
+        raise OSError(errno.EAFNOSUPPORT, "Address family not supported by protocol")
+
+    monkeypatch.setattr(socket, "create_server", refuse)
+    assert main(["run", "--timeout", "1", "--http", f"{host}:8047", "fakesink"]) == 1
+    bare = host.strip("[]")
+    assert capsys.readouterr().err == (
+        f"error: this machine cannot listen on {bare}: it has no support for {family}: "
+        "use an IPv4 address, as in --http 127.0.0.1:PORT\n"
+    )
+
+
+@pytest.mark.parametrize(
+    "name", ["", "https://box.example", "box.example:8080", "box.example/x", "u@box", "[::1]"]
+)
+def test_allow_host_refuses_a_name_no_host_header_has(
+    name: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["run", "--http", "0", "--allow-host", name, "fakesink"]) == 2
+    assert "is not a host name: give a name without scheme, port or path" in capsys.readouterr().err
 
 
 def test_allow_host_needs_http(capsys: pytest.CaptureFixture[str]) -> None:

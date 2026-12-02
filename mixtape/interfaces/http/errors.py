@@ -3,7 +3,8 @@
 from typing import Any
 
 from fastapi.encoders import jsonable_encoder
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+from pydantic.json_schema import SkipJsonSchema
 
 from ..encoding import jsonable
 from ...exceptions import (
@@ -23,16 +24,21 @@ INTERNAL_ERROR: dict[str, Any] = {"detail": "Internal error", "code": "internal"
 
 
 class ErrorBody(BaseModel):
-    """The JSON body of every error response, as `describe_error` makes it. OpenAPI documents
-    it in place of FastAPI's own `HTTPValidationError`, which this server never sends."""
+    """The JSON body of every error response. `detail` says what went wrong, `code` is a stable
+    name for it, and `hint` suggests a fix."""
 
-    detail: str
-    code: str
-    """A stable name of the kind of error: `unknown_name`, `invalid_value`, `forbidden`, …"""
-    hint: str | None
-    """The close names of an unknown one, else null"""
-    errors: list[dict[str, Any]] | None = None
-    """Only for an invalid value: what is wrong, as pydantic reports it"""
+    detail: str = Field(description="What went wrong, in a sentence")
+    code: str = Field(
+        description="A stable name of the kind of error: `unknown_name`, `invalid_value`, "
+        "`forbidden`, …"
+    )
+    hint: str | None = Field(
+        description="The close names of an unknown name (`did you mean`), else null"
+    )
+    errors: list[dict[str, Any]] | SkipJsonSchema[None] = Field(
+        default=None,
+        description="Only for an invalid value: what is wrong with each, as pydantic reports it",
+    )
 
 
 ERROR_DESCRIPTIONS = {

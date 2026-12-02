@@ -30,7 +30,7 @@ dropped, with a close 1013 when it still reads: it gets the snapshot again when 
 import asyncio
 import json
 import logging
-from collections.abc import Awaitable, Collection
+from collections.abc import Awaitable
 from typing import Any
 
 from fastapi import WebSocket
@@ -80,7 +80,11 @@ async def _dispatch(player: Player, message: Any) -> Any:
 
 
 async def serve_events(
-    websocket: WebSocket, player: Player, *, loopback: bool, allowed_hosts: Collection[str] = ()
+    websocket: WebSocket,
+    player: Player,
+    *,
+    loopback: bool,
+    allowed_hosts: frozenset[str],
 ) -> None:
     """Serve one client until it disconnects or the player ends its events."""
     if (

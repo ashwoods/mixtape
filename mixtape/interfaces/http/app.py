@@ -21,7 +21,7 @@ from ...player import Player
 from ..encoding import jsonable
 from ..values import read_values, set_values
 from .errors import INTERNAL_ERROR, describe_error, error_responses
-from .security import check_headers, is_loopback
+from .security import allowed_host_names, check_headers, is_loopback
 from .ws import serve_events
 
 STATIC = {
@@ -60,7 +60,9 @@ def create_app(
     """The app of `player`. `host` is the address the server binds to: on a loopback one,
     requests must also name this machine in their Host header (see `security`).
     `allowed_hosts` are more names that the Host may have, as a reverse proxy's: it is not
-    authentication."""
+    authentication. Raises `TypeError` for one `str` instead of a collection, and `ValueError`
+    for a name that no Host header can have: with a scheme, a port or a path."""
+    allowed = allowed_host_names(allowed_hosts)
     loopback = is_loopback(host)
     spec = player.describe()
     app = FastAPI(title=spec.name, version=importlib.metadata.version("mixtape"))
@@ -80,9 +82,7 @@ def create_app(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
         if (
-            problem := check_headers(
-                request.headers, loopback=loopback, allowed_hosts=allowed_hosts
-            )
+            problem := check_headers(request.headers, loopback=loopback, allowed_hosts=allowed)
         ) is not None:
             body = {"detail": problem, "code": "forbidden", "hint": None}
             response: Response = JSONResponse(body, status_code=403)
@@ -168,6 +168,8 @@ def create_app(
         return read_values(player, {name: element.properties[name].path for name in names})
 
     # `:path`: an element's name can have a slash, which a client sends as %2F
+    # 422 although a read cannot fail so: with a path parameter and no 422 of its own, FastAPI
+    # documents its own HTTPValidationError
     @app.get("/api/elements/{el:path}", responses=error_responses(404, 422))
     async def get_element(el: str) -> dict[str, Any]:
         element = element_spec(el)
@@ -214,6 +216,6 @@ def create_app(
 
     @app.websocket("/api/events")
     async def events(websocket: WebSocket) -> None:
-        await serve_events(websocket, player, loopback=loopback, allowed_hosts=allowed_hosts)
+        await serve_events(websocket, player, loopback=loopback, allowed_hosts=allowed)
 
     return app

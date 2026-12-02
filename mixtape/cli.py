@@ -161,6 +161,17 @@ def _http_address(text: str) -> HttpAddress:
     return HttpAddress(host.strip("[]") or HTTP_HOST, int(port))
 
 
+def _allowed_host(text: str) -> str:
+    try:
+        from .interfaces.http.security import allowed_host_name
+    except ImportError:  # no http extra: `run` says so, as `--allow-host` needs `--http`
+        return text
+    try:
+        return allowed_host_name(text)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+
+
 def _percentage(text: str) -> float:
     try:
         value = float(text)
@@ -279,6 +290,7 @@ def run(
         list[str] | None,
         typer.Option(
             "--allow-host",
+            parser=_allowed_host,
             metavar="NAME",
             show_default=False,
             help="with --http, also accept NAME in the Host header, as behind a reverse proxy "

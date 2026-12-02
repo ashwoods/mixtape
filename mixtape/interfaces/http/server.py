@@ -61,9 +61,10 @@ async def serve(
     request's Host may have, as [`create_app`][mixtape.interfaces.http.create_app] says; it is
     not authentication. `log_level` is uvicorn's own; its loggers
     use the logging configuration of the process."""
+    app = create_app(player, host=host, allowed_hosts=allowed_hosts)  # refuses bad names first
     sock = _bind(host, port)
     config = uvicorn.Config(
-        create_app(player, host=host, allowed_hosts=allowed_hosts),
+        app,
         log_level=log_level,
         log_config=None,
         lifespan="off",

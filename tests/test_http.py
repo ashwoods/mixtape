@@ -24,9 +24,9 @@ from websockets.typing import Origin
 
 from mixtape import Player, command, prop
 from mixtape.exceptions import MixTapeError
-from mixtape.interfaces.http import Listening, serve
+from mixtape.interfaces.http import Listening, create_app, serve
 from mixtape.interfaces.http import ws as ws_module
-from mixtape.interfaces.http.security import check_headers
+from mixtape.interfaces.http.security import allowed_host_names, check_headers
 from tests.players import Feat, Recorder
 
 PIPELINE = "videotestsrc name=src ! queue name=q ! fakesink name=sink"
@@ -646,10 +646,20 @@ def test_an_allowed_host_is_accepted_on_any_bind(
     host: str, origin: str | None, allowed: bool, loopback: bool
 ) -> None:
     headers = {"host": host} | ({"origin": origin} if origin else {})
-    refused = check_headers(headers, loopback=loopback, allowed_hosts=["box.EXAMPLE"])
+    allowed_hosts = allowed_host_names(["box.EXAMPLE"])
+    refused = check_headers(headers, loopback=loopback, allowed_hosts=allowed_hosts)
     assert (refused is None) == allowed
     if host.startswith("evil"):
         assert check_headers(headers, loopback=loopback) is not None  # and not without it
+
+
+def test_allowed_hosts_is_a_collection_of_names_not_a_str(Gst: Any) -> None:
+    player = Player.from_description(PIPELINE)
+    with pytest.raises(TypeError, match="not one str"):
+        create_app(player, allowed_hosts="box.example")
+    with pytest.raises(ValueError, match="without scheme, port or path"):
+        create_app(player, allowed_hosts=["https://box.example"])
+    assert allowed_host_names(["Box.Example", "::1"]) == {"box.example", "::1"}
 
 
 @pytest.mark.asyncio

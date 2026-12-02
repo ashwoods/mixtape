@@ -3,6 +3,7 @@
 from tests.doc_samples import Sample
 
 from . import (
+    assistant,
     cli,
     features,
     graphs,
@@ -23,6 +24,7 @@ SAMPLES: list[Sample] = [
     *features.SAMPLES,
     *library.SAMPLES,
     *http.SAMPLES,
+    *assistant.SAMPLES,
     *perf.SAMPLES,
     *webrtc.SAMPLES,
     *two_pipelines.SAMPLES,

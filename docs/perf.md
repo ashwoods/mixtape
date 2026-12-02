@@ -266,6 +266,112 @@ $ mixtape run "videotestsrc name=src is-live=true \
 Serving on http://127.0.0.1:8047
 ```
 
+## Try a change on the live pipeline { #trial }
+
+[Fix it, and prove it](#fix-it-and-prove-it) compares two runs. When the pipeline is already
+playing, `perf.trial` makes the comparison without a restart: it sets properties on the
+playing pipeline, measures before, during and after, and puts them back. It is a command of the
+`perf` feature, so it needs `--feature perf` and a pipeline that is `PLAYING`, and it runs from
+[`mixtape call`](cli.md#client), from `POST /api/commands/perf.trial` of the [HTTP API](http.md),
+from the command's form on the control page, and from the [assistant](assistant.md#perf-trial).
+
+The arguments:
+
+| Argument | Default | Meaning |
+|---|---|---|
+| `set` | required | the values to try, a JSON object of property path to value, applied in order |
+| `seconds` | 5 | the length of each of the phases, above 0 and up to 15 |
+| `settle` | 1 | seconds to wait after each change, not measured, from 0 to 5 |
+| `keep` | false | keep the values instead of putting them back |
+
+The phases are `before`, with the values the properties have, `during`, with `set` applied,
+and `after`, once they are back. A phase is `seconds` long, and `settle` seconds that are
+not counted come after each change, so that a queue that is draining or a cache that is warming
+is not measured as the change. With `keep` there is no `after`. This one makes the `identity`
+of the pipeline sleep 15 ms on each buffer, instead of 0. The `python3` part of the first
+command prints how many values of each comparison got worse and better. The first `get` shows
+that the property has its 0 back, and the second, after a trial with `keep`, that it was left
+at 15000:
+
+```console
+$ rm -f /tmp/ready
+$ mixtape run --http 8047 --json --feature perf \
+    "videotestsrc is-live=true ! queue name=q ! identity name=work ! fakesink" > /tmp/ready 2>/dev/null &
+$ until [ -s /tmp/ready ] || ! kill -0 $!; do sleep 0.2; done
+$ mixtape call 8047 perf.trial 'set:={"work.sleep-time": 15000}' seconds:=1 settle:=0.2 \
+    | python3 -c 'import json, sys; t = json.load(sys.stdin); [print(k, len(t[k]["regressions"]), "regressions,", len(t[k]["improvements"]), "improvements") for k in ("changes", "drift")]'
+$ mixtape get 8047 work.sleep-time
+$ mixtape call 8047 perf.trial 'set:={"work.sleep-time": 15000}' seconds:=1 settle:=0.2 keep:=true > /dev/null
+$ mixtape get 8047 work.sleep-time; kill -INT $!; wait
+changes 14 regressions, 0 improvements
+drift 0 regressions, 9 improvements
+0
+15000
+```
+
+Your numbers will differ. The result of a trial is JSON with these fields:
+
+- `changes` is `before` against `during`: what the change did. It is compared as
+  [`mixtape perf compare`](cli.md#compare-two-runs) does, with the same rules: the p95 and the
+  max of each latency, CPU use and queue level, a threshold of 50% and a floor for each unit. It
+  has `regressions` and `improvements`, the biggest first, and `compared`, how many values it
+  compared: 0 means the phases had nothing in common. Each entry is `metric`, `subject`, `stat`,
+  `unit`, `base` (the value before) and `new` (the value after).
+- `drift` is `before` against `after`, with the values back. Nothing differs between those two,
+  so what it lists is how much the measure moves by itself, the noise. Read `changes` against
+  it: a value that `drift` shows as much as `changes` does is not the change's. It is `null`
+  with `keep`.
+- `windows` has the statistics of each phase, `before`, `during` and `after` (`null` with
+  `keep`), by metric and subject, as [`perf.summary`](perf-output.md) has them.
+- `set`, `previous` (the values the properties had), `kept`, `seconds` and `settle` repeat
+  what was asked.
+
+In the block above `drift` is not empty, though nothing differed between its phases: that is the
+noise of a live pipeline over one-second phases, which is what to hold `changes` against.
+
+### It always puts the values back
+
+Unless `keep` is true, the trial sets the values back, in reverse order, however it ends:
+
+- when the pipeline leaves `PLAYING`, by a `pause` or a `stop` from another client, reaches its
+  end, or fails;
+- when the call is cancelled, as the Stop of the assistant's chat does, or its connection ends;
+- when a value is refused: those already set are put back, and the command fails with the
+  refusal.
+
+A trial that stops this way fails with `The trial stopped, ` and the reason, as a command error
+(409 in the HTTP API). A value that cannot be put back is named in that error and logged. With
+`keep`, the values stay: `previous` has the ones to set back.
+
+Only one trial runs at a time, and it refuses to start when the pipeline is not playing or
+another trial is running. Until then the command is [unavailable](library.md#commands-that-cannot-run)
+with that reason, so the page disables it and `mixtape call` lists it. A trial that has nothing
+to try (`set` empty) or a property that does not exist or cannot be read is refused before
+anything changes:
+
+```console
+$ rm -f /tmp/ready
+$ mixtape run --http 8047 --json --feature perf \
+    "videotestsrc is-live=true ! queue name=q ! fakesink" > /tmp/ready 2>/dev/null &
+$ until [ -s /tmp/ready ] || ! kill -0 $!; do sleep 0.2; done
+$ mixtape call 8047 perf.trial 'set:={"q.nope": 7}'; echo "exit status $?"
+$ mixtape call 8047 pause
+$ mixtape call 8047 perf.trial 'set:={"q.max-size-buffers": 7}'; echo "exit status $?"
+$ mixtape call 8047 | tail -1; kill -INT $!; wait
+error: cannot try 'q.nope': it cannot be put back: Unknown property 'q.nope'
+exit status 1
+error: the pipeline is not playing
+exit status 1
+  perf.trial  the pipeline is not playing
+```
+
+!!! note "mixtape call waits 30 seconds"
+    A trial takes three phases and two settles, `3 × seconds + 2 × settle`: 17 s with the
+    defaults, and up to 55 s. [`mixtape call`](cli.md#client) gives up after 30 s without an
+    answer. The trial goes on in the server and puts its values back, but the command's result
+    is lost. For longer trials, use shorter phases, or call the
+    [HTTP API](http.md#set-properties-and-run-commands), which has no time limit.
+
 ## First in the process
 
 GStreamer [creates its tracers once per process](concepts.md#tracers-once-per-process), when it

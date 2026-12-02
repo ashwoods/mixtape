@@ -12,6 +12,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the `error` and `warning` messages of the WebSocket and `--events jsonl` are unchanged.
 
 ### Added
+- `mixtape run --http PORT --assistant MODEL` adds a chat to the control page: a pydanticAI
+  agent (`anthropic:claude-sonnet-4-5`, `openai:gpt-5`, with the provider's key in the
+  environment; the `assistant` extra) with two tools, `api`, which calls the HTTP API, and
+  `logs`, which reads Python's logging, the bus events and GStreamer's debug lines. It reads,
+  sets properties and runs `play`, `pause` and `perf.trial` on its own, asks on the page before
+  any other command or a debug level above INFO, and journals the properties it changes, which
+  the page undoes. It is served on loopback only: `--assistant` with a non-loopback address or
+  `--allow-host` is a usage error (`assistant_not_loopback`), and a model it cannot make
+  exits 2 (`assistant_model`). The WebSocket `/api/assistant/chat` is the page's, not API.
+- `perf.trial`, a command of the `perf` feature: it sets properties on the playing pipeline,
+  measures before, during and after, and puts them back (always, unless `keep`; also on a
+  cancel, a state change, the EOS and an error). `changes` is before against during, `drift`
+  is before against after, which shows the noise. One runs at a time.
 - `mixtape run --http --allow-host NAME` (repeatable), `serve(..., allowed_hosts=[...])` and
   `create_app(..., allowed_hosts=[...])` accept more names in the `Host` header, as a reverse
   proxy's or a Tailscale name, which got a 403. It is a check of names, not authentication.

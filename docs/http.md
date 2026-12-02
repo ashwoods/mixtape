@@ -66,7 +66,9 @@ alone; in a terminal of yours you would start it once, as above. They use the ad
 
 The graph and the element sections follow the pipeline as it changes, a `decodebin`'s elements,
 new pads, links and caps, without a reload. With the `perf` feature (see
-[Measuring performance](perf.md)) the page also draws the metrics, live.
+[Measuring performance](perf.md)) the page also draws the metrics, live. With
+`mixtape run --assistant MODEL` it has a chat with an LLM about the pipeline: see
+[the assistant](assistant.md).
 
 ## REST
 

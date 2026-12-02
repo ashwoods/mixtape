@@ -22,6 +22,7 @@ nav:
       - Two pipelines: two-pipelines.md
   - Reference:
       - HTTP API: http.md
+      - The assistant: assistant.md
       - API reference: reference.md
       - Built-in features: features.md
       - Perf output files: perf-output.md
@@ -76,6 +77,7 @@ plugins:
           - cli.md: "`mixtape run`, `mixtape inspect`, `--set`, `--http`, `--feature`, exit statuses"
           - two-pipelines.md: pipelines that feed each other, in one process or two
           - http.md: the REST and WebSocket endpoints, the control page, serving from your own code
+          - assistant.md: "`mixtape run --http PORT --assistant MODEL`: the chat with an LLM on the control page, its tools, what it asks before it does, undo, loopback only"
           - reference.md: "`Player`, `Feature`, `prop`, `command`, the events, the exceptions"
           - features.md: the options of `leaks`, `perf`, `tracers` and `gst:NAME`, and what each adds to the model
           - perf-output.md: the files `perf` writes (`summary.json`, `windows.jsonl`, `samples.jsonl`, CSV, `index.json`), their fields and the metrics

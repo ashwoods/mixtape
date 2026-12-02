@@ -82,6 +82,12 @@ SAMPLES: list[Sample] = [
         check=url_line_then_124,
         check_shown=True,
     ),
+    run(
+        PAGE,
+        "assistant-help",
+        "^mixtape run --help | grep -A4 -e '--assistant'",
+        exact=True,
+    ),
     # --- script it
     run(PAGE, "json-error", "^mixtape run --json --set src.patern=1", exact=True),
     run(PAGE, "events-jsonl", "^mixtape run --events jsonl --set src.pattern=ball", exact=True),

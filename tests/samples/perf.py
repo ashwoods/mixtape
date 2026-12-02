@@ -145,6 +145,23 @@ SAMPLES: list[Sample] = [
         check_shown=True,
         flaky=X264,
     ),
+    run(
+        PAGE,
+        "trial",
+        "identity name=work",
+        elements=RUST_TRACERS,
+        timeout=120,
+        # the counts depend on the machine's load: the page shows one run of them
+        expect=("changes ", " regressions, ", " improvements\ndrift ", "\n0\n15000"),
+    ),
+    run(
+        PAGE,
+        "trial-refused",
+        "q.nope",
+        elements=RUST_TRACERS,
+        timeout=120,
+        exact=True,
+    ),
     not_run(PAGE, "webcam-macos", "avfvideosrc", "needs a camera"),
     not_run(PAGE, "webcam-linux", "v4l2src", "needs a camera"),
     not_run(PAGE, "rtsp", "rtspsrc", "needs an RTSP server"),

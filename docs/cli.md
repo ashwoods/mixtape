@@ -8,8 +8,9 @@ the same commands, properties and control page that a [`Player`](library.md) you
 - `mixtape perf compare` compares two [perf](perf.md) runs,
 - `mixtape get`, `set`, `call` and `watch` [control a player](#client) that `run --http` serves,
   from another terminal or a script,
-- `--set` sets properties before playing, `--http` adds the [control page](http.md), and
-  `--feature` adds [features](#features) such as tracers,
+- `--set` sets properties before playing, `--http` adds the [control page](http.md),
+  `--assistant` adds [a chat](#the-assistant-option) to it, and `--feature` adds
+  [features](#features) such as tracers,
 - `--timeout` stops a run after a time, and `--json` and `--events jsonl` give a program
   [output it can read](#script-it-json).
 
@@ -371,7 +372,8 @@ and exits 124. A port that is taken exits 1: see [Troubleshooting](troubleshooti
 
 `Serving on` is a notice for a person, on stderr. A program that starts the server waits for
 something it can read: with `--json`, `mixtape run` prints `{"url": "http://127.0.0.1:PORT"}` as a
-line of stdout once the server listens, and nothing else on stdout. The pipeline starts playing
+line of stdout once the server listens, and nothing else on stdout (with
+[`--assistant`](#the-assistant-option) it also has the model, as `"assistant"`). The pipeline starts playing
 right after. The port `0` asks the system for a free one, and the line says which. Here the run
 stops itself after a second, with `--timeout`, and the port is the system's choice, so yours
 will differ:
@@ -384,6 +386,25 @@ exit status 124
 
 In a script, redirect that line to a file and wait for the file, then use the port it names (or
 the one you chose) with [`mixtape get`, `set`, `call` and `watch`](#client).
+
+## A chat about the pipeline: `--assistant` { #the-assistant-option }
+
+`--assistant MODEL` adds to the control page a chat with an LLM that reads the running pipeline,
+measures a change with [`perf.trial`](perf.md#trial) and sets properties, and asks you before it
+does anything else. It needs `--http` on a loopback address, the `assistant` extra
+(`pip install 'mixtape[assistant]'`) and the API key of the model's provider in the environment.
+Without `--http`, on another address, or with `--allow-host`, `mixtape run` exits 2. The
+[assistant](assistant.md) page has what it may do, how it is refused, and what the provider
+receives. Its help text:
+
+```console
+$ mixtape run --help | grep -A4 -e '--assistant'
+  --assistant MODEL            chat with an LLM about the running pipeline on
+                               the page (needs the assistant extra); MODEL is
+                               a pydanticAI model name such as
+                               anthropic:claude-sonnet-4-5, with its API key
+                               in the environment; loopback only
+```
 
 ## Script it: JSON { #script-it-json }
 
@@ -748,10 +769,12 @@ Every error has a `code`, a stable name that a program matches on. It is the `co
 | `model_error` | | the base of the errors of properties and commands (`unknown_name`, `invalid_value`, `feature_error`…): no error has it by itself today |
 | `usage` | | bad usage of the command line: a wrong option or value |
 | `bad_target` | | a target that cannot be loaded: a file or a class that does not exist or is not a player, or two folders `perf compare` cannot compare |
-| `missing_extra` | | `--http` or `watch` without the [`http` extra](http.md) |
+| `missing_extra` | | `--http` or `watch` without the [`http` extra](http.md), or `--assistant` without the [`assistant` extra](assistant.md) |
 | `no_gstreamer` | | [PyGObject or GStreamer is missing](troubleshooting.md#mixtape-needs-pygobject) |
 | `address_in_use` | | the address of `--http` is [taken](troubleshooting.md#port-in-use) |
 | `listen_failed` | | `--http` cannot listen for another reason |
+| `assistant_not_loopback` | | `--assistant` on an address that is not [loopback](assistant.md#loopback), or with `--allow-host` |
+| `assistant_model` | | the model that `--assistant` names cannot be made: [an unknown provider, or its API key missing](assistant.md#models) |
 | `connection_failed` | | a [client command](#client) cannot reach the player, or its connection broke |
 | `bad_response` | | the server of a client command does not answer as mixtape does |
 | `timeout` | | the server of a client command did not answer within 30 s (and a command's `timeout` argument): it may still be doing it, and the `hint` of `get`, `set` and `call` says to read its values with `mixtape get` |

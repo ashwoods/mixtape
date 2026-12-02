@@ -10,12 +10,16 @@ import asyncio
 import logging
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Annotated, Any
 
-from pydantic import PositiveFloat
+import gi
+from pydantic import Field, JsonValue, PositiveFloat
+
+gi.require_version("Gst", "1.0")
+from gi.repository import Gst
 
 from ...exceptions import FeatureError
-from ...model import prop
+from ...model import command, prop
 from ...perf import Window
 from ...perf.parse import RUST
 from ...perf.threads import name_thread
@@ -23,6 +27,7 @@ from .. import Feature
 from ..tracers import _name
 from .collect import CORE, Collector, prepare
 from .record import Recorder
+from .trial import Trial, run
 
 if TYPE_CHECKING:
     from ...player import Player
@@ -78,6 +83,7 @@ class Perf(Feature):
         self._graph: dict[str, Any] | None = None  # for the report: the latest snapshot
         self._snapshot_failed = False
         self._names: set[str] = set()  # of the elements checked for a record of their creation
+        self._trialing = False
 
     def prepare(self) -> None:
         prepare()
@@ -174,6 +180,41 @@ class Perf(Feature):
             if not self._snapshot_failed:  # once a run, not every window
                 logger.exception("perf could not snapshot the pipeline's graph for its report")
             self._snapshot_failed = True
+
+    def _trial_refusal(self) -> bool | str:
+        if self._recorder is None:
+            return "perf is not attached to a running player"
+        if self._trialing:
+            return "a trial is already running"
+        if self.player is None or self.player.state != Gst.State.PLAYING:
+            return "the pipeline is not playing"
+        return True
+
+    @command(when=_trial_refusal)
+    async def trial(
+        self,
+        set: Annotated[
+            dict[str, JsonValue], Field(description="The values to try, by property path")
+        ],
+        seconds: Annotated[float, Field(gt=0, le=15, description="The length of each phase")] = 5,
+        settle: Annotated[
+            float, Field(ge=0, le=5, description="Seconds to wait after a change, not measured")
+        ] = 1,
+        keep: Annotated[bool, Field(description="Keep the change instead of reverting it")] = False,
+    ) -> Trial:
+        """Try property changes on the playing pipeline, measuring before, during and after.
+
+        The values of `set` are applied in order and put back (unless `keep`) once `during` is
+        measured; each phase measures `seconds` after `settle` seconds that are not counted. It
+        reverts when the pipeline stops playing, reaches its end or fails, and when the call is
+        cancelled. `changes` is what the change did; `drift`, how much the measure moves with
+        nothing changed: the noise to hold `changes` against."""
+        assert self.player is not None  # the check says so
+        self._trialing = True
+        try:
+            return await run(self.player, _WORKER, _keys, set, seconds, settle, keep)
+        finally:
+            self._trialing = False
 
     @prop
     def summary(self) -> Window | None:

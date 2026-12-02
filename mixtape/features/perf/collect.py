@@ -6,17 +6,15 @@ Python never runs on a streaming thread for either.
 Tracers are created by `Gst.init` and never later: `prepare` sets the environment before it,
 `Collector.get` is for after it, and before the first element is made, as the log starts then."""
 
-import atexit
 import contextlib
 import logging
 import os
-import sys
 import tempfile
 import threading
 import time
 from collections.abc import Iterable
 from pathlib import Path
-from typing import Any, TextIO
+from typing import Any
 
 import gi
 
@@ -35,7 +33,7 @@ from ..tracers import (
     installed,
     require,
 )
-from .reader import RingTail
+from .reader import shared_tail
 
 logger = logging.getLogger(__name__)
 
@@ -64,25 +62,6 @@ def _sweep() -> None:
         if pid.isascii() and pid.isdigit() and 0 < int(pid) < 2**31 and not _alive(int(pid)):
             with contextlib.suppress(OSError):
                 path.unlink()
-
-
-def _echo() -> TextIO | None:
-    """Where the tail writes the lines of the debug log that are not the tracers': where
-    GStreamer's default logger writes, stderr or the user's `GST_DEBUG_FILE` (`-` is stdout,
-    `%p` the process id), which GStreamer opened at its start. None for a `GST_DEBUG_FILE`
-    with a `%r`, a random number it does not tell: the default logger stays, writing the
-    tracer records there as well."""
-    path = os.environ.get("GST_DEBUG_FILE")
-    if not path:
-        return sys.stderr
-    if path == "-":
-        return sys.stdout
-    if "%r" in path:
-        return None
-    try:
-        return open(path.replace("%p", str(os.getpid())), "a", encoding="utf-8", errors="replace")
-    except OSError:  # GStreamer could not open it either, and writes to stderr
-        return sys.stderr
 
 
 def prepare() -> None:
@@ -162,7 +141,7 @@ class Collector:
         _sweep()
         self._lock = threading.Lock()  # the subscriptions, and reading for them
         self._subscriptions: list[Subscription] = []
-        self.tail = RingTail(_echo())
+        self.tail = shared_tail()  # the assistant's too, which may have made it first
         entries = os.environ.get("GST_DEBUG", "").split(",")
         ours = [entry for entry in entries if entry.partition(":")[0] == "GST_TRACER"]
         if not ours:  # a `GST_DEBUG` that names it wins
@@ -175,7 +154,6 @@ class Collector:
             if _name(entry) in self.tracers
         ]
         """The `GST_TRACERS` entries of the tracers it reads, as GStreamer got them"""
-        atexit.register(self._close)
         # `time.monotonic_ns()` as GStreamer initialised, the start of its tracers' clock (that
         # clock is `gst_util_get_timestamp`, the monotonic clock Python reads too)
         try:
@@ -205,10 +183,6 @@ class Collector:
         self.tail.catch_up()
         created = self.tail.parser.created  # for good: `reset` keeps the names
         return sorted({name for name in names if name not in created})
-
-    def _close(self) -> None:
-        with contextlib.suppress(Exception):
-            self.tail.close()  # echoes the last lines
 
     def now(self) -> int:
         """Nanoseconds since GStreamer initialised."""

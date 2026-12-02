@@ -3,12 +3,19 @@ the other lines, so Python never runs on a streaming thread to get them.
 
 The ring buffer logger keeps the last bytes each thread logged in memory (the default logger
 and a file would write every line out, a gigabyte an hour for a video pipeline) and gives the
-whole ring on each call, so the tail keeps the last line it saw of each thread."""
+whole ring on each call, so the tail keeps the last line it saw of each thread.
 
+There is one ring buffer logger per process, so one tail: `shared_tail()`, which perf's collector
+and the assistant of `mixtape run --assistant` both read."""
+
+import atexit
+import contextlib
 import logging
+import os
 import re
+import sys
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from operator import itemgetter
 from typing import TextIO
 
@@ -40,6 +47,29 @@ def _logs() -> list[str]:
     return list(Gst.debug_ring_buffer_logger_get_logs())
 
 
+def _echo() -> TextIO | None:
+    """Where the tail writes the lines of the debug log that are not the tracers': where
+    GStreamer's default logger writes, stderr or the user's `GST_DEBUG_FILE` (`-` is stdout,
+    `%p` the process id), which GStreamer opened at its start. None for a `GST_DEBUG_FILE`
+    with a `%r`, a random number it does not tell: the default logger stays, writing the
+    tracer records there as well."""
+    path = os.environ.get("GST_DEBUG_FILE")
+    if not path:
+        return sys.stderr
+    if path == "-":
+        return sys.stdout
+    if "%r" in path:
+        return None
+    try:
+        return open(path.replace("%p", str(os.getpid())), "a", encoding="utf-8", errors="replace")
+    except OSError:  # GStreamer could not open it either, and writes to stderr
+        return sys.stderr
+
+
+LineListener = Callable[[Sequence[str]], None]
+"""Called on the poll thread with the lines of a read that are not the tracers', oldest first"""
+
+
 class RingTail:
     """Poll the ring buffer logger on a daemon thread, feeding `parser` the lines of the
     `GST_TRACER` category and writing the others to `echo`, if any.
@@ -52,7 +82,11 @@ class RingTail:
 
     GStreamer drops the oldest lines of a ring that is full: when the line a ring was read up to
     is gone from a ring nearly as big as `size`, the lines after it are lost, and `lost` counts
-    it. `take` reads the rings first, so it has every record written before it was called."""
+    it. `take` reads the rings first, so it has every record written before it was called.
+
+    `add_listener` adds a function that gets the other lines of each read too, with or without
+    `echo`, on the thread that reads (the poll thread, or one that calls `take`), never on a
+    streaming thread."""
 
     def __init__(
         self,
@@ -70,7 +104,9 @@ class RingTail:
         self._last: dict[str, str] = {}  # thread: the last line of its ring that was read
         self._warned = False
         self._failed = False
-        self._lock = threading.Lock()  # the parser and `_last`
+        self._listeners: list[LineListener] = []
+        self._failed_listeners: set[LineListener] = set()  # that raised: logged once
+        self._lock = threading.Lock()  # the parser, `_last` and the listeners
         if get_logs is None:
             Gst.debug_add_ring_buffer_logger(size, TIMEOUT)
             if echo is not None:
@@ -127,13 +163,30 @@ class RingTail:
                 fresh.append((key, line))
         self._last = last  # a thread whose ring is gone is forgotten
         fresh.sort(key=itemgetter(0))
-        echoed: list[str] = []
-        for _, line in fresh:
-            if not self.parser.line(line) and self.echo is not None:
-                echoed.append(line + "\n")
-        if echoed and self.echo is not None:
-            self.echo.writelines(echoed)
+        others = [line for _, line in fresh if not self.parser.line(line)]
+        if others and self.echo is not None:
+            self.echo.writelines(line + "\n" for line in others)
             self.echo.flush()
+        if others:
+            for listener in self._listeners:
+                try:
+                    listener(others)
+                except Exception:
+                    if listener not in self._failed_listeners:  # once, not every poll
+                        self._failed_listeners.add(listener)
+                        logger.exception("A listener of GStreamer's debug log failed")
+
+    def add_listener(self, listener: LineListener) -> None:
+        """Call `listener` with the lines that are not the tracers' from the next read on."""
+        with self._lock:
+            self._listeners.append(listener)
+
+    def remove_listener(self, listener: LineListener) -> None:
+        """Stop calling `listener`; once this returns, it is not running either."""
+        with self._lock:
+            if listener in self._listeners:
+                self._listeners.remove(listener)
+            self._failed_listeners.discard(listener)
 
     def _overflow(self) -> None:
         self.lost += 1
@@ -171,3 +224,24 @@ class RingTail:
         self.catch_up()
         self._stop.set()
         self._thread.join()
+
+
+_shared: RingTail | None = None
+_shared_lock = threading.Lock()
+
+
+def shared_tail() -> RingTail:
+    """The tail of the process's ring buffer logger, which the first call installs: it echoes
+    the lines that are not the tracers' where GStreamer's default logger would have written
+    them (see `_echo`), and reads what is left when the process exits."""
+    global _shared
+    with _shared_lock:
+        if _shared is None:
+            _shared = RingTail(_echo())
+            atexit.register(_close_shared, _shared)
+        return _shared
+
+
+def _close_shared(tail: RingTail) -> None:
+    with contextlib.suppress(Exception):
+        tail.close()  # echoes the last lines

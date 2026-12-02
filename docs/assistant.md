@@ -59,8 +59,8 @@ the pipeline's state or behaviour is either free or waits for your answer on the
 
 A card on the page says what it asks to do, with the command and its arguments, and has a
 button to approve and one to deny. A denial goes back to the model as the result of the call, and it is
-told to respect it. The free commands are those three, `play`, `pause` and `perf.trial`; a
-command that a feature or your player class adds asks.
+told to respect it. The free commands are those three, `play`, `pause` and `perf.trial`; any
+other command that a feature or your player class adds asks.
 
 A property change is not asked about: it can point a `filesink` at another file or lower a
 bitrate. The [undo](#undo) sets properties back. It cannot undo what a command did, or a file
@@ -74,7 +74,7 @@ a client on this machine would: `GET /api/elements/KEY`, `GET /api/graph`, `GET 
 [error bodies](http.md#errors), with their `code` and `hint`, come back to the model, so it can
 correct a name that is wrong. A result is cut at 16,000 characters, with a note that says so.
 
-At the start of every turn the model is given an overview of the pipeline: its state, whether
+With every request to the model it is given an overview of the pipeline: its state, whether
 `perf` is on, the commands that can run now, and each exposed element with its writable
 properties, cut at 6,000 characters. It reads `GET /api/graph` for the rest.
 
@@ -90,8 +90,8 @@ properties, cut at 6,000 characters. It reads `GET /api/graph` for the rest.
   that [`perf`](perf.md) reads its tracers from. The first use installs it, and it echoes the
   lines that are not tracers' to where GStreamer would have written them.
 
-The model can filter by source, by level, by a regular expression and by age, and gets at most
-200 entries, the newest, each cut at 500 characters.
+The model can filter by source, by level, by text an entry contains (ignoring case) and by age,
+and gets at most 200 entries, the newest, each cut at 500 characters and 16,000 in all.
 
 GStreamer writes debug lines only for the categories whose level allows them, so the tool can
 raise the level of a category, written as in `GST_DEBUG` (`queue:5`), for 10 seconds by default
@@ -104,7 +104,8 @@ time, so you are asked first. A pattern that covers `GST_TRACER`, which `perf` r
 To find out whether a change makes something better, the assistant runs
 [`perf.trial`](perf.md#trial): it sets the values, measures before, during and after, puts them
 back, and returns what changed and how much the measure moves on its own. It runs without
-asking, because it always reverts. It needs the `perf` feature, as above; without it the
+asking: it puts the values back unless `keep` is true, and a kept trial is journaled for
+[undo](#undo). It needs the `perf` feature, as above; without it the
 command does not exist, and the overview says so.
 
 Stop, on the page, cancels a trial that is running, and the trial puts the values back.
@@ -192,6 +193,7 @@ be fooled by a log line: what limits a call that it should not make is the
 ## In code { #in-code }
 
 `mixtape run --assistant` builds an `Assistant(player, model)`, from `mixtape.interfaces.assistant`,
-and gives it to [`serve()`](http.md#in-code) as `assistant=`; `create_app()` takes the same
-argument. The `model` is a name, or a pydanticAI model you made yourself, which is how the tests
+and gives it to [`serve()`](http.md#in-code) as `assistant=`, which starts it with the server.
+`create_app()` takes the same argument, but does not start it: start it yourself with
+`async with assistant:`, or it keeps no logs or bus events. The `model` is a name, or a pydanticAI model you made yourself, which is how the tests
 of mixtape run it with a scripted model and no network.

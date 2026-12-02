@@ -327,6 +327,7 @@
     s.onclose = () => {
       if (sock !== s) return;
       sock = null;
+      undoBtn.classList.remove("busy");  // its `undone` will not come
       if (running) endTurn("error", "The connection was lost: this turn was stopped.");
       offline.hidden = false;
       offline.textContent = "Disconnected from the assistant · reconnecting…";

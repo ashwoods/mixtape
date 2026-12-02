@@ -306,6 +306,19 @@ async def test_cancel_stops_a_running_command_and_ends_the_turn(Gst: Any) -> Non
 
 
 @pytest.mark.asyncio
+async def test_a_cancel_right_after_the_prompt_ends_the_turn(Gst: Any) -> None:
+    script = Script("Hello.")
+    player = Player.from_description(LIVE)
+    async with chatting(player, script) as chat, websockets.connect(chat.ws_url) as ws:
+        await message(ws)
+        await prompt(ws, "Hi")
+        await ws.send(json.dumps({"type": "cancel"}))
+        assert (await until(ws, of_type("cancelled")))[-1] == {"type": "cancelled"}
+        await prompt(ws, "Hi again")
+        assert (await until(ws, of_type("done")))[-1]["type"] == "done"
+
+
+@pytest.mark.asyncio
 async def test_a_model_error_ends_the_turn_not_the_chat(Gst: Any) -> None:
     script = Script()  # no step: the model raises
     player = Player.from_description(LIVE)

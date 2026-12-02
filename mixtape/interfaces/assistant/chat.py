@@ -144,6 +144,7 @@ class _Chat:
                     self.send({"type": "error", "detail": "A turn is running: wait, or cancel it"})
                 else:
                     self.turn = asyncio.create_task(self._turn(text))
+                    self.turn.add_done_callback(self._ended)
             case "approve":
                 future = self.pending.get(message["id"])
                 if future is None or future.done():
@@ -170,15 +171,17 @@ class _Chat:
             ) as stream:
                 async for event in stream:
                     self._event(event)
-        except asyncio.CancelledError:
-            self.send({"type": "cancelled"})
-            raise
         except Exception as exc:  # the model's or the provider's: the chat goes on
             logger.warning("The assistant's turn failed: %s", exc)
             self.send({"type": "error", "detail": str(exc) or type(exc).__name__})
         finally:
             for future in self.pending.values():
                 future.cancel()
+
+    def _ended(self, turn: asyncio.Task[None]) -> None:
+        """Say a cancelled turn ended, also one cancelled before it began."""
+        if turn.cancelled():
+            self.send({"type": "cancelled"})
 
     def _event(self, event: object) -> None:
         if isinstance(event, PartStartEvent) and isinstance(event.part, TextPart):

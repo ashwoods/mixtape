@@ -6,7 +6,6 @@ import contextlib
 import io
 import json
 import logging
-import os
 import subprocess
 import sys
 import textwrap
@@ -28,7 +27,7 @@ from mixtape.interfaces.assistant import Assistant
 from mixtape.interfaces.assistant.api import RESULT_CAP, cap, refusal
 from mixtape.interfaces.assistant.logs import BUDGET, TEXT_CAP, LogStore, parse_levels
 from mixtape.interfaces.http import create_app, serve
-from tests.test_perf import Rings, other, ring_tail
+from tests.test_perf import Rings, other, ring_tail, run_env
 
 LIVE = "videotestsrc is-live=true ! queue name=q ! fakesink"
 
@@ -362,7 +361,7 @@ def test_a_reset_debug_level_leaves_perfs_tracer_level() -> None:
     GST_DEBUG, set again on the reset, does not lower GST_TRACER."""
     script = textwrap.dedent("""
         import asyncio
-        from gi.repository import Gst
+        from mixtape.interfaces.assistant.logs import Gst
         from mixtape.interfaces.assistant.logs import DebugLevels, _tracer_level
 
         async def main():
@@ -383,7 +382,7 @@ def test_a_reset_debug_level_leaves_perfs_tracer_level() -> None:
         capture_output=True,
         text=True,
         timeout=15,
-        env={**os.environ, "GST_DEBUG": "*:2"},
+        env={**run_env(), "GST_DEBUG": "*:2"},
     )
     assert done.returncode == 0, done.stderr
     assert done.stdout.split() == ["trace", "trace"]

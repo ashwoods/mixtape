@@ -100,7 +100,7 @@ def test_a_kept_trial_leaves_the_change_and_has_no_after() -> None:
 @pytest.mark.parametrize(
     ("action", "reason"),
     [
-        ("player.stop()", "NULL"),
+        ("player.stop()", "not PLAYING"),  # PAUSED or NULL: it goes through PAUSED
         ("player.pause()", "PAUSED"),
         ("player.eos()", "end of the stream"),
     ],

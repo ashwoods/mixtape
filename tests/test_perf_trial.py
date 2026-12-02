@@ -139,6 +139,40 @@ def test_a_cancelled_trial_reverts() -> None:
     assert (out["during"], out["after"], out["cancelled"], out["again"]) == (7, 200, True, False)
 
 
+def test_the_assistant_journals_a_kept_trial_and_its_stop_reverts_a_running_one() -> None:
+    """Through the assistant's `api` tool, which calls the app in process: a cancellation
+    reaches the trial through the app's middleware."""
+    out = run("""
+        from mixtape.interfaces.assistant.api import Api, Journal
+        from mixtape.interfaces.http import create_app
+
+        app = create_app(player)
+        journal = Journal(player)
+        api = Api(player, journal, lambda: app)
+        call = "/api/commands/perf.trial"
+        body = {"seconds": 0.2, "settle": 0}
+
+        await api.call("POST", call, {**body, "set": {PATH: 7}, "keep": True})
+        out["kept"] = (player.get(PATH), len(journal))
+        out["undone"] = await journal.undo()
+        out["after_undo"] = player.get(PATH)
+
+        task = asyncio.create_task(api.call("POST", call, {**body, "set": {PATH: 9}}))
+        await changed()
+        out["during"] = player.get(PATH)
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            out["cancelled"] = True
+        out["after"] = player.get(PATH)
+    """)
+    assert out["kept"] == [7, 1]
+    assert out["undone"] == [{"path": "q.max-size-buffers", "value": 200}]
+    assert out["after_undo"] == 200
+    assert (out["during"], out["cancelled"], out["after"]) == (9, True, 200)
+
+
 def test_a_trial_is_refused_or_fails_before_anything_changes() -> None:
     out = run("""
         async def failure(**args):

@@ -571,6 +571,7 @@ def test_mixtape_run_writes_the_artifacts(tmp_path: Path, Gst: Any) -> None:
     # the report: one page with all it needs, which fetches nothing
     report = (out / "report.html").read_text()
     assert "uPlot" in report and "function renderGraph(" in report
+    assert "function createPreview(" not in report  # it watches a running player, not a run
     banner = "/*! https://github.com/leeoniya/uPlot (v1.6.32) */"  # its MIT credit, a comment
     assert banner in report
     assert '"element.latency"' in report and "queue0" in report  # the run, inlined

@@ -32,12 +32,14 @@ STATIC = {
     "mixtape.css": ("web/mixtape.css", "text/css"),
     "graph.js": ("web/graph.js", "text/javascript"),
     "perf.js": ("web/perf.js", "text/javascript"),
+    "preview.js": ("web/preview.js", "text/javascript"),
     "assistant.js": ("web/assistant.js", "text/javascript"),
     "uPlot.iife.min.js": ("web/vendor/uplot/uPlot.iife.min.js", "text/javascript"),
     "uPlot.min.css": ("web/vendor/uplot/uPlot.min.css", "text/css"),
 }
 """The files the page loads besides itself, by name: where they are in the package, and their
-type. The perf report inlines the same files. `metrics.js` is the exception: it is generated,
+type. The perf report inlines the same files, but for `assistant.js` and `preview.js`, which need
+a running player. `metrics.js` is the exception: it is generated,
 from the metrics `perf` measures."""
 
 NO_FRAMING = {"X-Frame-Options": "DENY", "Content-Security-Policy": "frame-ancestors 'none'"}

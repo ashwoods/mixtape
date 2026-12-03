@@ -196,11 +196,12 @@ input[type=checkbox] { accent-color: var(--accent); margin: 0; }
 @media (min-width: 1100px) {
   body.has-side .bar-in, body.has-side .notices, main.has-side { max-width: 1600px; }
   main.has-side {
-    display: grid; grid-template-columns: minmax(0, 1fr) 340px; grid-template-rows: auto 1fr;
-    grid-template-areas: "graph graph" "els side"; gap: 0 28px; align-items: start;
+    display: grid; grid-template-columns: minmax(0, 1fr) 340px; grid-template-rows: auto auto 1fr;
+    grid-template-areas: "graph graph" "preview preview" "els side"; gap: 0 28px; align-items: start;
   }
   main.has-side > .graph-sec { grid-area: graph; min-width: 0; }
-  main.has-side.has-perf { grid-template-rows: auto auto 1fr; grid-template-areas: "graph graph" "perf perf" "els side"; }
+  main.has-side > .pv-sec { grid-area: preview; min-width: 0; }
+  main.has-side.has-perf { grid-template-rows: auto auto auto 1fr; grid-template-areas: "graph graph" "preview preview" "perf perf" "els side"; }
   main.has-side > .perf-sec { grid-area: perf; min-width: 0; }
   main.has-side > .els { grid-area: els; min-width: 0; }
   .side {
@@ -290,6 +291,71 @@ input[type=checkbox] { accent-color: var(--accent); margin: 0; }
   .filter { max-width: none; flex-basis: 100%; }
   .filter kbd { display: none; }
   .ed { display: none; }
+}
+
+/* -- preview (preview.js): a tile per mixtapesink, under the graph; the picture is the focus,
+   its name and state a quiet caption -- */
+.pv-h { display: flex; align-items: center; gap: 12px; margin: 22px 0 8px; }
+.pv-h .sec-h { margin: 0; }
+.pv-hint { flex: 1; text-align: right; color: var(--faint); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.pv-tiles { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px 20px; }
+.pv { --ar: 16 / 9; --pv-h: 240px; margin: 0; width: calc(var(--pv-h) * (var(--ar))); min-width: 260px; max-width: 100%; }
+.pv.audio-only { width: calc(var(--pv-h) * 16 / 9); }
+.pv-cap { display: flex; align-items: baseline; gap: 8px; min-width: 0; padding: 0 2px 6px; }
+.pv-name {
+  font: 600 12px var(--mono); color: var(--fg); background: none; border: 0; padding: 0; cursor: pointer;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0;
+  text-decoration: underline; text-decoration-color: var(--line2); text-underline-offset: 2px;
+}
+.pv-name:hover:not(:disabled) { color: var(--accent); text-decoration-color: currentColor; }
+.pv-name:disabled { cursor: default; text-decoration: none; }
+.pv-info { font: 11px var(--mono); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.pv-st { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 6px; font: 11px var(--mono); color: var(--muted); }
+.pv-st::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--faint); align-self: center; }
+.pv[data-state="live"] .pv-st::before { background: var(--ok); }
+.pv[data-state="paused"] .pv-st::before { background: var(--warn); }
+.pv[data-state="connecting"] .pv-st::before, .pv[data-state="offline"] .pv-st::before { animation: pulse 1s ease-in-out infinite; }
+.pv[data-state="offline"] .pv-st { color: var(--warn); }
+.pv[data-state="offline"] .pv-st::before { background: var(--warn); }
+.pv[data-state="ended"] .pv-st::before, .pv[data-state="stopped"] .pv-st::before, .pv[data-state="idle"] .pv-st::before { background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted); }
+.pv[data-state="refused"] .pv-st { color: var(--err); }
+.pv[data-state="refused"] .pv-st::before { background: var(--err); }
+.pv-media {
+  position: relative; aspect-ratio: var(--ar); max-height: 360px; border-radius: 6px; overflow: hidden;
+  background: #0e0f11; color: #fff;
+}
+.pv.audio-only .pv-media { aspect-ratio: auto; height: 56px; display: flex; align-items: center; gap: 12px; padding: 0 12px 0 8px; }
+.pv.audio-only canvas { flex: 1; min-width: 0; height: 36px; }
+.pv-media canvas { display: block; width: 100%; height: 100%; object-fit: contain; transition: opacity .2s; }
+.pv.dim canvas { opacity: .4; }
+.pv-msg {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 12px 16px;
+  text-align: center; font-size: 12px; color: rgb(255 255 255 / .62); overflow-wrap: anywhere;
+}
+.pv-msg.err { color: #ff9c9c; font-family: var(--mono); }
+.pv-mute, .pv-full {
+  position: absolute; bottom: 8px; display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 9px;
+  border: 0; border-radius: 13px; background: rgb(0 0 0 / .55); color: #fff; cursor: pointer; font-size: 12px;
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); transition: background .12s, opacity .12s;
+}
+.pv-mute { left: 8px; }
+.pv-full { right: 8px; width: 26px; padding: 0; justify-content: center; opacity: 0; }
+.pv-media:hover .pv-full, .pv-full:focus-visible { opacity: 1; }
+.pv-mute:hover, .pv-full:hover { background: rgb(0 0 0 / .75); }
+.pv-mute svg, .pv-full svg { width: 14px; height: 14px; fill: currentColor; flex: none; }
+.pv-mute .st, .pv-full .st { fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.pv-mute[aria-pressed="true"] { background: rgb(0 0 0 / .35); }
+.pv-media:hover .pv-mute[aria-pressed="true"] { background: rgb(0 0 0 / .55); }
+.pv-lv { display: inline-flex; align-items: center; gap: 2px; height: 10px; }
+.pv-lv i { width: 2px; height: 10px; border-radius: 1px; background: currentColor; opacity: .8; transform: scaleY(.2); transition: transform .08s; }
+.pv.audio-only .pv-mute { position: static; flex: none; }
+.pv-media:fullscreen { max-height: none; aspect-ratio: auto; border-radius: 0; background: #000; }
+#graph .pv-spot { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-weak); }
+@media (max-width: 760px) {
+  .pv { width: 100%; min-width: 0; }
+  .pv-media { max-height: 60vh; }
+  .pv-full { opacity: 1; }
+  .pv-hint { display: none; }
 }
 
 /* -- the assistant (assistant.js, only with --assistant): a column on the right of wide windows
@@ -470,6 +536,7 @@ body.chat-open .pcharts { grid-template-columns: repeat(auto-fill, minmax(min(10
 <script src="/static/uPlot.iife.min.js"></script>
 <script src="/static/metrics.js"></script>
 <script src="/static/perf.js"></script>
+<script src="/static/preview.js"></script>
 <script>
 "use strict";
 
@@ -740,6 +807,7 @@ let unavailable = {};          // command name → why it cannot run now, as the
 let cmdRows = new Map();       // command name → its Run button and the line saying why not
 const ui = { filter: "", modified: false, open: new Map() };
 let perfView = null;           // the perf feature's measures on the graph and in charts (perf.js)
+const preview = createPreview({ reveal: (key) => revealSection(key) });  // each mixtapesink, live (preview.js)
 
 const canonPath = (p) => aliasTarget.get(p) || p;
 
@@ -935,6 +1003,7 @@ function updateTransport() {
     if (b) b.setAttribute("aria-pressed", String(pressed));
   }
   if (model) document.title = `${model.name} · ${shown || "…"} — mixtape`;
+  preview.setPipeline(state, ended());
 }
 
 /** Disable what the player says cannot run now, with the reason, in place. */
@@ -1313,6 +1382,7 @@ function applyGraph(g) {
   graphText = text;
   graph.data = g;
   if (perfView) perfView.setGraph(g);
+  preview.setGraph(g);
   renderGraph();
 }
 
@@ -1530,7 +1600,7 @@ function build(m) {
   closeEditor();
   const graphSec = graphSection();
   graphSec.querySelector(".graph-h").append(historyButtons() || "");
-  main.replaceChildren(graphSec, ...(perfView ? [perfView.section] : []));
+  main.replaceChildren(graphSec, preview.section, ...(perfView ? [perfView.section] : []));
   main.classList.toggle("has-perf", measured);
   const els = elsBox = h("div", { class: "els" });
   main.append(els);

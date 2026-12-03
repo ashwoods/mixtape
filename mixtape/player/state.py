@@ -113,7 +113,14 @@ class StateMachine:
 
     def flushed(self) -> None:
         """A flushing seek cleared the EOS: the stream goes on."""
-        self._eos = False
+        self._set_eos(False)
+
+    def _set_eos(self, eos: bool) -> None:
+        """Set whether the pipeline is at its EOS, publishing the built-in `ended` when that
+        changes."""
+        if self._eos != eos:
+            self._eos = eos
+            self._host._publish(events.PropertyChanged("ended", None, None, eos))
 
     # -- setup and teardown -- #
 
@@ -205,7 +212,7 @@ class StateMachine:
             if state == Gst.State.NULL and ret != Gst.StateChangeReturn.FAILURE:
                 self._published_null(old)
             if downward:
-                self._eos = False  # going down flushes the stream
+                self._set_eos(False)  # going down flushes the stream
             if state == Gst.State.NULL:
                 self._live = False
             elif ret == Gst.StateChangeReturn.NO_PREROLL:
@@ -224,7 +231,8 @@ class StateMachine:
                 elif self._changing is call:  # else the change asked after it decides
                     # GstBin leaves a failed start half way up: stop it, as an error does
                     self._target = Gst.State.NULL
-                    self._live = self._buffering = self._eos = False
+                    self._live = self._buffering = False
+                    self._set_eos(False)
                     self._after(self._change(Gst.State.NULL), Gst.State.NULL)
                 if not downward:
                     await self._queued_null()
@@ -296,7 +304,9 @@ class StateMachine:
         one comes."""
         if (reason := self.stuck_reason()) is not None:
             return reason
-        if self._host.state != Gst.State.PLAYING or self._eos:
+        if self._eos:
+            return "The stream already ended"
+        if self._host.state != Gst.State.PLAYING:
             return "EOS needs a playing pipeline that is not at its EOS"
         return None
 
@@ -358,7 +368,7 @@ class StateMachine:
         bus messages tell its own story, and whether it is live)."""
         if self._host.loop is not loop or state not in (Gst.State.NULL, Gst.State.READY):
             return
-        self._eos = False  # going down flushed the stream, whatever came after
+        self._set_eos(False)  # going down flushed the stream, whatever came after
         if state == Gst.State.NULL and self._changing is call:
             self._live = False
             self._published_null(old)
@@ -445,7 +455,8 @@ class StateMachine:
             self._error = error
         logger.error("Error from element %s: %s (%s)", source, gerror.message, debug)
         self._target = Gst.State.NULL
-        self._live = self._buffering = self._eos = False
+        self._live = self._buffering = False
+        self._set_eos(False)
         waiters = [future for _, future, _ in self._state_waiters] + self._eos_waiters
         self._state_waiters.clear()  # the error's: an EOS or state still on the bus before the
         self._eos_waiters.clear()  # NULL flushes it does not end them (basesrc posts an EOS)
@@ -495,7 +506,7 @@ class StateMachine:
         if self._reports:  # the end of a stream an error ended, on the bus before the NULL
             return
         logger.info("EOS")
-        self._eos = True
+        self._set_eos(True)
         for future in self._eos_waiters:
             if not future.done():
                 future.set_result(None)

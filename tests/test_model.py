@@ -72,7 +72,7 @@ def test_default_exposure_is_the_named_elements_including_nested_ones(Gst):
     player = Player.from_description(PIPELINE)
     spec = player.describe()
     assert set(spec.elements) == {"src", "cf", "nested", "sink"}  # nested is inside a bin
-    assert {"state", "position", "duration"} == set(spec.properties)
+    assert {"state", "position", "duration", "ended"} == set(spec.properties)
     assert {"play", "pause", "stop", "eos", "seek"} <= set(spec.commands)
     assert all(c.builtin for c in spec.commands.values())
 

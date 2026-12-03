@@ -204,6 +204,8 @@ class Perf(Feature):
             return "a trial is already running"
         if self.player is None or self.player.state != Gst.State.PLAYING:
             return "the pipeline is not playing"
+        if self.player.ended:
+            return "the stream ended: play it again first"
         return True
 
     @command(when=_trial_refusal)

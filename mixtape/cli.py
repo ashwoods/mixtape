@@ -1337,7 +1337,7 @@ async def _serving(
             if assistant is not None:
                 print(f"Assistant: {assistant.model}", file=sys.stderr)
         stream = player.events()
-        reporter = asyncio.create_task(_report_errors(stream, verbose))
+        reporter = asyncio.create_task(_report_events(stream, verbose, stopping))
         try:
             try:
                 await player.play()
@@ -1352,10 +1352,14 @@ async def _serving(
             reporter.cancel()
 
 
-async def _report_errors(stream: EventStream, verbose: int) -> None:
-    """Print the pipeline errors."""
-    from .events import ElementError
+async def _report_events(stream: EventStream, verbose: int, stopping: asyncio.Event) -> None:
+    """Print the pipeline errors, and a notice when the stream ends before `stopping` is set
+    (the EOS of a Ctrl-C is no news)."""
+    from .events import ElementError, PropertyChanged
 
     async for event in stream:
-        if isinstance(event, ElementError):
-            _pipeline_error(event.error, verbose)
+        match event:
+            case ElementError(error=error):
+                _pipeline_error(error, verbose)
+            case PropertyChanged(path="ended", element=None, value=True) if not stopping.is_set():
+                _notice("End of stream: still serving, Play starts it again")

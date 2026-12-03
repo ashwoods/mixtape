@@ -214,7 +214,7 @@ async def test_elements_and_properties(served: Served) -> None:
     assert served.player.get("src.pattern") == "snow"
 
     properties = (await client.get("/api/properties")).json()
-    assert set(properties) == {"state", "position", "duration"}
+    assert set(properties) == {"state", "position", "duration", "ended"}
     assert (await client.patch("/api/properties", json={"state": "playing"})).status_code == 422
     assert (await client.patch("/api/properties", json={"src.pattern": "ball"})).status_code == 404
 

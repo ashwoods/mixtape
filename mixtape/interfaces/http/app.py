@@ -243,14 +243,11 @@ def create_app(
 
     @app.get("/api/assistant", include_in_schema=False)
     async def assistant_info() -> JSONResponse:
-        """The assistant's model and the changes it can undo: whether the page has a chat."""
+        """The assistant's model and the changes it can undo: whether the page has a chat. A
+        server without one says so with a null model, not a 404, which a browser logs as an
+        error on every page."""
         if assistant is None:
-            body = {
-                "detail": "This server has no assistant",
-                "code": "no_assistant",
-                "hint": "start it with mixtape run --http PORT --assistant MODEL",
-            }
-            return JSONResponse(body, status_code=404)
+            return JSONResponse({"model": None, "changes": 0})
         return JSONResponse({"model": assistant.model, "changes": len(assistant.journal)})
 
     if assistant is not None:

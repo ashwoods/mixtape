@@ -27,8 +27,8 @@ READ_PATHS = ("/openapi.json", "/api/model", "/api/graph", "/api/properties")
 ELEMENTS = "/api/elements/"
 COMMANDS = "/api/commands/"
 FREE_COMMANDS = frozenset({"play", "pause", "expose", "perf.trial"})
-"""The commands the agent runs without asking: the others (stop, eos, seek, a player's own)
-need the user's approval"""
+"""The commands the agent runs without asking: the others (stop, eos, seek, a player's own),
+and a play that starts the stream again at its end, need the user's approval"""
 
 ROUTES = (
     "GET /openapi.json, /api/model, /api/graph, /api/properties or /api/elements/KEY; "
@@ -60,6 +60,11 @@ def approval_reason(
 ) -> str | None:
     """Why the call needs the user's approval, in a few words for the page, or None."""
     name = _key(path.partition("?")[0], COMMANDS)
+    if method == "POST" and name == "play" and player.ended:
+        return (
+            "Play the stream again from the start: its sources start again, and a filesink "
+            "writes its file again"
+        )
     if method != "POST" or name is None or name in FREE_COMMANDS:
         return None
     reason = f"Run the command {name!r}"

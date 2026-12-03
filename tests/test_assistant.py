@@ -25,7 +25,7 @@ from mixtape import Player, command
 from mixtape.features.perf.reader import RingTail
 from mixtape.interfaces.assistant import Assistant
 from mixtape.interfaces.assistant.agent import overview
-from mixtape.interfaces.assistant.api import RESULT_CAP, cap, refusal
+from mixtape.interfaces.assistant.api import RESULT_CAP, approval_reason, cap, refusal
 from mixtape.interfaces.assistant.logs import BUDGET, TEXT_CAP, LogStore, parse_levels
 from mixtape.interfaces.http import create_app, serve
 from tests.test_perf import Rings, other, ring_tail, run_env
@@ -203,6 +203,17 @@ async def test_an_element_that_is_not_exposed_is_exposed_without_asking(Gst: Any
         assert exposed["outcome"] == "success"
         assert json.loads(read["content"])["sync"] is False
         assert sink not in overview(player).rpartition("Not exposed")[2]
+
+
+@pytest.mark.asyncio
+async def test_a_play_that_starts_the_stream_again_needs_approval(Gst: Any) -> None:
+    # at the end of the stream, play starts every source again: a filesink writes its file again
+    async with Player.from_description("videotestsrc num-buffers=5 ! fakesink") as player:
+        assert approval_reason(player, "POST", "/api/commands/play", None) is None
+        await asyncio.wait_for(player.play_until_eos(), 10)
+        reason = approval_reason(player, "POST", "/api/commands/play", None)
+        assert reason is not None and "again from the start" in reason
+        assert "state playing, ended (EOS)" in overview(player)
 
 
 @pytest.mark.asyncio
@@ -439,8 +450,8 @@ async def test_the_assistant_is_served_only_on_loopback(Gst: Any) -> None:
     transport = httpx.ASGITransport(app)
     async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as client:
         response = await client.get("/api/assistant")
-    assert response.status_code == 404
-    assert response.json()["code"] == "no_assistant"
+    assert response.status_code == 200  # a 404 is a console error on every page
+    assert response.json() == {"model": None, "changes": 0}
 
 
 def test_the_echo_still_gets_the_lines_with_listeners() -> None:

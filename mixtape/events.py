@@ -55,7 +55,8 @@ class PropertyChanged(Event):
 
     `path` is the element path (`enc.bitrate`, or `a.enc.bitrate` when the element name
     is not unique); aliases map to it via `PropSpec.target`. The element's key is fixed
-    when the player starts watching it. A computed property (`feature.name`) has no
+    when the player starts watching it. A computed property (`feature.name`) and the
+    built-in `ended`, published whenever the stream reaches its end or starts again, have no
     element: `element` and `property` are None.
     """
 

@@ -70,6 +70,9 @@ class Host(Protocol):
     def state(self) -> Gst.State: ...
 
     @property
+    def ended(self) -> bool: ...
+
+    @property
     def _features(self) -> Mapping[str, Feature]: ...
 
     def _declarations(self) -> Declarations: ...
@@ -317,6 +320,8 @@ class ModelBuilder:
     def read_builtin(self, path: str) -> Any:
         if path == "state":
             return str(self._host.state.value_nick)
+        if path == "ended":
+            return self._host.ended
         query = (
             self._host.pipeline.query_position
             if path == "position"

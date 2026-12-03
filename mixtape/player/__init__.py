@@ -220,6 +220,12 @@ class Player:
         return self.pipeline.get_state(0)[1]
 
     @property
+    def ended(self) -> bool:
+        """Whether the stream reached its end (EOS) and has not started again since: a
+        flushing seek, a change down to READY or NULL, or an error starts it again"""
+        return self._machine.at_eos
+
+    @property
     def pending(self) -> Gst.State:
         """The pending pipeline state, `VOID_PENDING` when not changing"""
         return self.pipeline.get_state(0)[2]
@@ -392,7 +398,13 @@ class Player:
 
     @command(when=lambda self: self._machine.stuck_reason() or True)
     async def play(self) -> Gst.StateChangeReturn:
-        """Play the pipeline."""
+        """Play the pipeline, from the start again when it is at its EOS.
+
+        At its EOS the pipeline goes through READY first, which starts every source again,
+        live ones too. A `filesink` opens its file again then, and writes it from the start."""
+        self.setup()
+        if self._machine.at_eos:
+            await self.ready()
         return await self.set_state(Gst.State.PLAYING)
 
     @command(when=lambda self: self._machine.stuck_reason() or True)
@@ -455,10 +467,9 @@ class Player:
         """Play and return on the next EOS; raise
         [`PlayerPipelineError`][mixtape.exceptions.PlayerPipelineError] on an error.
 
-        A pipeline still at the EOS of an earlier run restarts from READY."""
+        A pipeline still at the EOS of an earlier run plays from the start again, as
+        [`play()`][mixtape.Player.play] does."""
         self.setup()
-        if self._machine.at_eos:
-            await self.ready()
         future = self._machine.eos_waiter()  # before playing, a short stream may end meanwhile
         try:
             await self.play()

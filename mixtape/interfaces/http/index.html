@@ -31,12 +31,9 @@
 .pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }
 .pill[data-state="playing"]::before { background: var(--ok); }
 .pill[data-state="paused"]::before { background: var(--warn); }
+.pill[data-state="ended"]::before { background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted); }
 .pill.pending::before { animation: pulse 1s ease-in-out infinite; }
 .pill .arrow { color: var(--faint); }
-.tag {
-  height: 20px; padding: 0 6px; border-radius: 4px; display: inline-flex; align-items: center;
-  font: 600 10.5px/1 var(--mono); letter-spacing: .04em; color: var(--muted); background: var(--surface); border: 1px solid var(--line);
-}
 .transport { grid-area: transport; display: flex; align-items: center; gap: 8px; }
 .seg { display: inline-flex; border: 1px solid var(--line2); border-radius: 7px; overflow: hidden; }
 .seg button + button { border-left: 1px solid var(--line2); }
@@ -421,7 +418,7 @@ body.chat-open .pcharts { grid-template-columns: repeat(auto-fill, minmax(min(10
 <header class="bar" id="bar">
   <div class="bar-in">
     <div class="brand"><span class="app">mixtape</span><span class="name" id="name">…</span></div>
-    <div class="status"><span class="pill" id="state" data-state="">—</span><span class="tag" id="eos" title="The pipeline reached end-of-stream" hidden>EOS</span></div>
+    <div class="status"><span class="pill" id="state" data-state="">—</span></div>
     <div class="transport" id="transport" role="group" aria-label="Transport"></div>
     <div class="time" id="time">
       <span id="pos">—</span>
@@ -700,7 +697,7 @@ let rowsByPath = new Map();    // element path → property rows showing it
 let allRows = [], sideRows = [], sections = [];
 let elsBox = null;             // where the element sections are
 let sideNodes = [];            // the commands and the player's own properties, before elsBox
-let pendingState = null, atEos = false, seekHold = false;
+let pendingState = null, seekHold = false;
 let unavailable = {};          // command name → why it cannot run now, as the player says
 let cmdRows = new Map();       // command name → its Run button and the line saying why not
 const ui = { filter: "", modified: false, open: new Map() };
@@ -714,6 +711,7 @@ function setValue(path, value) {
   for (const row of rowsByPath.get(p) || []) row.update();
   if (p === "state") updateTransport();
   if (p === "position" || p === "duration") updateTime();
+  if (p === "ended") { updateTransport(); updateCommands(); }
   if (p === PERF_SUMMARY && perfView) perfView.add(value);
   scheduleSummary();
 }
@@ -776,7 +774,6 @@ function onMessage(m) {
       values = new Map();
       for (const [p, v] of Object.entries(m.values)) values.set(canonPath(p), v);
       pendingState = null;
-      atEos = false;  // unknown on a new connection: the server may have restarted
       for (const row of allRows) row.update();
       if (perfView && values.has(PERF_SUMMARY)) perfView.add(values.get(PERF_SUMMARY));
       updateTransport(); updateTime(); scheduleSummary();
@@ -785,7 +782,6 @@ function onMessage(m) {
     case "state":
       values.set("state", m.new);
       pendingState = m.pending && m.pending !== "void-pending" ? m.pending : null;
-      if (m.new === "ready" || m.new === "null") atEos = false;  // as the server clears it
       updateTransport();
       break;
     case "property": setValue(m.path, m.value); break;
@@ -794,7 +790,6 @@ function onMessage(m) {
       values.set("duration", m.duration);
       updateTime();
       break;
-    case "eos": atEos = true; updateTransport(); break;
     case "error": case "warning":
       notice(m.type, m.source ? `${m.source}: ${m.message}` : m.message, m.debug);
       break;
@@ -852,17 +847,19 @@ function renderNotices() {
 
 // ---- transport ---------------------------------------------------------------------------
 
-const TRANSPORT = [
-  ["play", "Play", "playing"], ["pause", "Pause", "paused"], ["stop", "Stop", null],
+const TRANSPORT = [  // command, label, the state it asks for, its tooltip
+  ["play", "Play", "playing", "Play the pipeline"], ["pause", "Pause", "paused", "Pause the pipeline"],
+  ["stop", "Stop", null, "Stop the pipeline: set it to NULL"],
 ];
+const ended = () => values.get("ended") === true;
 
 function buildTransport() {
   const box = document.getElementById("transport");
   const seg = h("div", { class: "seg" });
-  for (const [name, label] of TRANSPORT) {
+  for (const [name, label, , desc] of TRANSPORT) {
     const c = model.commands[name];
     if (!c || !c.builtin) continue;
-    seg.append(h("button", { class: "tbtn", "data-cmd": name, "aria-pressed": "false", "data-desc": c.description,
+    seg.append(h("button", { class: "tbtn", "data-cmd": name, "aria-pressed": "false", "data-desc": desc,
       onclick: (e) => transport(e.currentTarget, name) }, svg(ICONS[name]), h("span", { class: "label", text: label })));
   }
   const eos = model.commands.eos;
@@ -876,7 +873,6 @@ async function transport(button, name, args = {}) {
   button && button.classList.add("busy");
   try {
     await request({ command: name, args });
-    if (name === "stop" || name === "seek") { atEos = false; updateTransport(); }
   } catch (e) {
     replyNotice(name, errText(e));
   } finally {
@@ -887,17 +883,19 @@ async function transport(button, name, args = {}) {
 function updateTransport() {
   const state = values.get("state");
   const pill = document.getElementById("state");
-  pill.dataset.state = state || "";
+  const shown = ended() && !pendingState ? "ended" : state;  // the pipeline stays playing or paused
+  pill.dataset.state = shown || "";
   pill.classList.toggle("pending", !!pendingState);
-  pill.replaceChildren(state || "—", ...(pendingState ? [h("span", { class: "arrow", text: "→" }), pendingState] : []));
-  pill.title = pendingState ? `State: ${state}, changing to ${pendingState}` : `State: ${state}`;
-  document.getElementById("eos").hidden = !atEos;
+  pill.replaceChildren(shown || "—", ...(pendingState ? [h("span", { class: "arrow", text: "→" }), pendingState] : []));
+  pill.title = pendingState ? `State: ${state}, changing to ${pendingState}`
+    : shown === "ended" ? `State: ${state}, at end-of-stream. Play starts it again from the start` : `State: ${state}`;
   const target = pendingState || state;
   for (const [name, , st] of TRANSPORT) {
     const b = document.querySelector(`#transport [data-cmd="${name}"]`);
-    if (b) b.setAttribute("aria-pressed", String(st ? target === st : target === "null" || target === "ready"));
+    const pressed = st ? target === st && !(st === "playing" && ended()) : target === "null" || target === "ready";
+    if (b) b.setAttribute("aria-pressed", String(pressed));
   }
-  if (model) document.title = `${model.name} · ${state || "…"} — mixtape`;
+  if (model) document.title = `${model.name} · ${shown || "…"} — mixtape`;
 }
 
 /** Disable what the player says cannot run now, with the reason, in place. */
@@ -905,7 +903,7 @@ function updateCommands() {
   for (const b of document.querySelectorAll("#transport [data-cmd]")) {
     const why = unavailable[b.dataset.cmd];
     b.disabled = !!why;
-    b.title = why || b.dataset.desc;
+    b.title = why || (b.dataset.cmd === "play" && ended() ? "Play again from the start" : b.dataset.desc);
   }
   const seek = document.getElementById("seek");
   seek.disabled = document.getElementById("conn").dataset.state !== "live" || !!unavailable.seek;

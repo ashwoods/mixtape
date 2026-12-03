@@ -263,6 +263,7 @@ BUILTIN_PROPS = {
         _builtin_prop("state", _literal(("null", "ready", "paused", "playing")), "Pipeline state"),
         _builtin_prop("position", float | None, "Playback position in seconds"),
         _builtin_prop("duration", float | None, "Duration in seconds"),
+        _builtin_prop("ended", bool, "Whether the stream reached its end (EOS)"),
     )
 }
 

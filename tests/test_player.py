@@ -19,6 +19,7 @@ from mixtape.events import (
     Eos,
     Message,
     Position,
+    PropertyChanged,
     StateChanged,
 )
 from mixtape.exceptions import (
@@ -234,9 +235,11 @@ async def test_a_seek_after_the_eos_lets_it_end_again(Gst):
     async with Player.from_description("videotestsrc ! fakesink sync=true") as player:
         await bounded(player.play())
         await bounded(player.invoke("eos", timeout=5))
-        with pytest.raises(CommandError):  # one EOS is all a stream gets
-            await player.invoke("eos")
+        with pytest.raises(CommandError, match="^The stream already ended$"):
+            await player.invoke("eos")  # one EOS is all a stream gets
+        assert player.ended
         await player.invoke("seek", position=0)
+        assert not player.ended
 
         async def playing_again() -> None:  # the flush loses the state for a moment
             while player.state != Gst.State.PLAYING or player.pending != Gst.State.VOID_PENDING:
@@ -466,6 +469,30 @@ async def test_play_until_eos_back_to_back():
     async with Player.from_description("videotestsrc num-buffers=10 ! fakesink") as player:
         await bounded(player.play_until_eos())
         await bounded(player.play_until_eos())  # still PLAYING at EOS: restarts from READY
+
+
+@pytest.mark.asyncio
+async def test_play_at_the_eos_plays_the_stream_again_and_ended_tells_it():
+    async with Player.from_description("videotestsrc num-buffers=10 ! fakesink") as player:
+        stream = player.events()
+        assert player.get("ended") is False
+        await bounded(player.play_until_eos())
+        assert player.ended and player.get("ended") is True
+        assert player.state == Gst.State.PLAYING  # an EOS changes no state
+        await bounded(player.play())  # nothing happened here before: it was playing already
+        assert not player.ended
+
+        async def ended_again() -> None:
+            while not player.ended:
+                await asyncio.sleep(0.01)
+
+        await bounded(ended_again())
+        await bounded(player.stop())
+        assert not player.ended
+    seen = [event async for event in stream]
+    ended = [e.value for e in seen if isinstance(e, PropertyChanged) and e.path == "ended"]
+    assert ended == [True, False, True, False]  # published on every change, once
+    assert len([e for e in seen if isinstance(e, Eos)]) == 2
 
 
 @pytest.mark.asyncio

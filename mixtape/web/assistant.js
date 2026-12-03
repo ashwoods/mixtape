@@ -2,7 +2,7 @@
 // The chat with the LLM assistant (`mixtape run --http PORT --assistant MODEL`), beside the
 // pipeline: a column on the right of wide windows, a sheet at the bottom of narrow ones. Loaded
 // after the page's own script, whose `h` (graph.js) and `toJSON` it uses; it adds nothing to the
-// page when GET /api/assistant says the server has no assistant.
+// page when GET /api/assistant says the server has no assistant (a null model).
 //
 // The protocol is the WebSocket /api/assistant/chat (mixtape/interfaces/assistant/chat.py): one
 // conversation per connection. The model's text is shown as a small safe subset of Markdown
@@ -464,7 +464,7 @@
   // ---- start: only with an assistant ------------------------------------------------------
 
   fetch("/api/assistant").then((r) => (r.ok ? r.json() : null)).then((info) => {
-    if (!info) return;
+    if (!info || !info.model) return;
     modelName.textContent = info.model;
     setChanges(info.changes);
     document.getElementById("bar-end").append(toggle);

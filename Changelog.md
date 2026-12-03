@@ -9,7 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Breaking
 - `undo` and `redo` are built-in commands now, and `history` and `revert` new members of
   `Player`: a subclass's own command, method or attribute of one of these names replaces the
-  built-in one.
+  built-in one. So do `insert`, `remove`, `replace`, `branch` and `prune`, and the class
+  attribute `edit_timeout`.
+- `ChangeSpec`, an entry of `HistorySpec.changes`, is a union discriminated by `kind` now: code
+  that reads `path`, `old` or `new` checks for `SetChangeSpec` (`kind == "set"`) first.
 - The WebSocket and `mixtape run --events jsonl` send a fourth message first, `history`, after
   `graph`; a client that reads exactly three before the events must read four.
 - The assistant's undo (the chat's `undone` message) lists each change as `{"label"[, "error"]}`,
@@ -32,6 +35,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   origin of the changes made in its context.
 - A built-in command whose return type is plain JSON has a `result` in its spec and returns it:
   `undo` and `redo` do, `play` and the other state changes still return nothing.
+- Changes to the topology while the pipeline plays or is stopped, as built-in commands:
+  `insert(element, after)` puts a chain of elements in `gst-launch` syntax after a src pad,
+  `remove(element)` takes one out, `replace(element, by)` swaps it, `branch(tee, element)` links
+  a chain that ends in a sink to a new pad of a tee and `prune(element)` takes such a branch
+  off. While the pipeline plays, an insert waits for a pause in the data, and what goes drains
+  first, with an EOS that does not reach the sinks (but a pruned branch's sink, so a muxer
+  finishes its file), for up to `Player.edit_timeout` seconds (5). Each is a change of the
+  history (`InsertChangeSpec` and the others), with the elements as plain data, and undone and
+  redone with the elements under their names and properties. A chain that does not parse or
+  link, does not take the caps that flow, or has a name its bin has, and an element that is not
+  one-in one-out or that a `prop` aliases, are refused with nothing changed; so is any change
+  while the pipeline is paused, or while another runs.
 
 ### Changed
 - The assistant's changes are the history's, with the origin `assistant`: its undo reverts

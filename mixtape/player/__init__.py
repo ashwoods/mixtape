@@ -43,6 +43,7 @@ from .build import ModelBuilder
 from .bus import Bus, MessageCallback
 from .history import History, origin
 from .state import StateMachine
+from .topology import Editor
 from .watch import Watcher
 
 logger = logging.getLogger(__name__)
@@ -91,6 +92,9 @@ class Player:
     """Seconds the player gathers changes to the pipeline's shape (elements, pads, links, caps)
     before it publishes them as one [`GraphChanged`][mixtape.events.GraphChanged], and
     [`ModelChanged`][mixtape.events.ModelChanged] when they change it"""
+    edit_timeout: ClassVar[float] = 5.0
+    """Seconds a change to the topology waits for the data while the pipeline plays: for a
+    pause in it to insert, and for the elements it takes out to drain"""
 
     _declared: ClassVar[Declarations]
 
@@ -131,6 +135,7 @@ class Player:
         self._model = ModelBuilder(self, expose_all=expose_all, expose=expose)
         self._watch = Watcher(self, self._model)
         self._history = History(self)
+        self._editor = Editor(self)
         self._attached: list[Feature] = []  # in the order they attached
         for alias in self._declarations().props.values():
             self._model.locate(alias.target, exposed=False)  # a typo fails here
@@ -476,10 +481,58 @@ class Player:
         self.setup()
         return await self._history.redo()
 
+    @command(when=lambda self: self._editor.refusal() or True)
+    async def insert(self, element: str, after: str) -> list[str]:
+        """Put `element` after the element `after`, and return the keys of what it put in.
+
+        `element` is a chain of elements with one input and one output in `gst-launch`
+        syntax: `videoflip method=clockwise name=flip`, `queue ! videoflip`. It goes between
+        the src pad of `after` and the pad that one feeds; `key:pad` names the pad of an
+        element with several. While the pipeline plays the data pauses for it, not more;
+        paused, it is refused."""
+        self.setup()
+        return await self._editor.insert(element, after)
+
+    @command(when=lambda self: self._editor.refusal() or True)
+    async def remove(self, element: str) -> None:
+        """Take out `element` and link its neighbours.
+
+        The element has one input and one output. While the pipeline plays it drains first:
+        what it holds goes on."""
+        self.setup()
+        await self._editor.remove(element)
+
+    @command(when=lambda self: self._editor.refusal() or True)
+    async def replace(self, element: str, by: str) -> list[str]:
+        """Put `by` in the place of `element`, and return the keys of what it put in.
+
+        `by` is a chain as `insert` takes. While the pipeline plays, `element` drains first."""
+        self.setup()
+        return await self._editor.replace(element, by)
+
+    @command(when=lambda self: self._editor.refusal() or True)
+    async def branch(self, tee: str, element: str) -> list[str]:
+        """Link `element` to a new pad of `tee`, and return the keys of what it put in.
+
+        `element` is a chain that ends in a sink: `queue ! fakesink`. `tee` is a tee, or
+        another element that makes its src pads on request."""
+        self.setup()
+        return await self._editor.branch(tee, element)
+
+    @command(when=lambda self: self._editor.refusal() or True)
+    async def prune(self, element: str) -> None:
+        """Take out `element`, on a pad of a tee, and the chain after it down to its sink.
+
+        The chain drains first, while the pipeline plays: a muxer finishes its file. The
+        tee's pad goes too."""
+        self.setup()
+        await self._editor.prune(element)
+
     @property
     def history(self) -> HistorySpec:
         """A snapshot of the changes made to the player, oldest first, as plain data: the
-        property sets that [`set()`][mixtape.Player.set] recorded. `changes[:position]` are
+        property sets that [`set()`][mixtape.Player.set] recorded and the changes to the
+        topology ([`insert()`][mixtape.Player.insert] and the others). `changes[:position]` are
         applied; the others were undone, and [`redo()`][mixtape.Player.redo] applies them
         again. A new change drops them, and the oldest go past 100 changes."""
         return self._history.spec()

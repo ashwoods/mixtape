@@ -34,7 +34,9 @@ def clocked(player: Player) -> Clock:
 
 
 def sets(player: Player) -> list[tuple[str, Any, Any, str | None]]:
-    return [(c.path, c.old, c.new, c.origin) for c in player.history.changes]
+    changes = player.history.changes
+    assert all(isinstance(c, SetChangeSpec) for c in changes)
+    return [(c.path, c.old, c.new, c.origin) for c in changes if isinstance(c, SetChangeSpec)]
 
 
 @pytest.mark.asyncio
@@ -104,7 +106,9 @@ async def test_a_new_change_drops_the_undone_ones_and_the_oldest_go_past_the_lim
             await player.set("q.max-size-buffers", value)
         history = player.history
         assert len(history.changes) == LIMIT == history.position
-        assert history.changes[0].old == 100 + 2 and history.changes[-1].new == 100 + LIMIT + 2
+        first, last = history.changes[0], history.changes[-1]
+        assert isinstance(first, SetChangeSpec) and isinstance(last, SetChangeSpec)
+        assert first.old == 100 + 2 and last.new == 100 + LIMIT + 2
 
 
 @pytest.mark.asyncio

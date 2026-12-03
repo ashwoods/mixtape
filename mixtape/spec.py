@@ -114,7 +114,92 @@ class SetChangeSpec(_Spec):
     """The values before and after, as [`Player.get`][mixtape.Player.get] returns them"""
 
 
-ChangeSpec = Annotated[SetChangeSpec, Field(discriminator="kind")]
+class ElementSnapshot(_Spec):
+    """An element as a change takes it away or puts it in, to make it again: its factory, its
+    name, and its properties that differ from the factory's defaults, as
+    [`Player.get`][mixtape.Player.get] reads them."""
+
+    factory: str
+    name: str
+    properties: dict[str, JsonValue] = Field(default_factory=dict)
+    sink_pad: str | None = None
+    """The pad the data comes in by: `sink`, or a request pad such as a muxer's `video_0`"""
+    src_pad: str | None = None
+    """The pad the data goes out by, None for a sink"""
+
+
+class PadRef(_Spec):
+    """A pad, by its element's name in the change's bin and its own name."""
+
+    element: str | None
+    """None for the inside of a ghost pad of the bin itself, named `pad`"""
+    pad: str
+
+
+class _ChainChange(_Spec):
+    """A chain of elements between two linked pads: `upstream`, a src pad, and `downstream`,
+    the sink pad it fed before the chain came, or feeds once the chain is gone."""
+
+    label: str
+    origin: str | None = None
+    bin: str | None = None
+    """The key of the bin the elements are in, None for the pipeline"""
+    upstream: PadRef
+    downstream: PadRef
+    elements: list[ElementSnapshot]
+    """The chain, in the order the data goes through it"""
+
+
+class InsertChangeSpec(_ChainChange):
+    """An `insert`: `elements` came between `upstream` and `downstream`."""
+
+    kind: Literal["insert"] = "insert"
+
+
+class RemoveChangeSpec(_ChainChange):
+    """A `remove`: `elements` went, and `upstream` feeds `downstream`."""
+
+    kind: Literal["remove"] = "remove"
+
+
+class ReplaceChangeSpec(_ChainChange):
+    """A `replace`: `by` took the place of `elements` between `upstream` and `downstream`."""
+
+    kind: Literal["replace"] = "replace"
+    by: list[ElementSnapshot]
+
+
+class _BranchChange(_Spec):
+    """A chain that ends in a sink, fed by a request pad of a tee: `tee` is that pad, made
+    from the tee's pad template `template`."""
+
+    label: str
+    origin: str | None = None
+    bin: str | None = None
+    """The key of the bin the elements are in, None for the pipeline"""
+    tee: PadRef
+    template: str
+    elements: list[ElementSnapshot]
+
+
+class BranchChangeSpec(_BranchChange):
+    """A `branch`: `elements` came on a new pad of the tee."""
+
+    kind: Literal["branch"] = "branch"
+
+
+class PruneChangeSpec(_BranchChange):
+    """A `prune`: `elements` went, and the tee's pad with them."""
+
+    kind: Literal["prune"] = "prune"
+
+
+EditChangeSpec = (
+    InsertChangeSpec | RemoveChangeSpec | ReplaceChangeSpec | BranchChangeSpec | PruneChangeSpec
+)
+"""A change of the pipeline's topology"""
+
+ChangeSpec = Annotated[SetChangeSpec | EditChangeSpec, Field(discriminator="kind")]
 """One change in a player's history, told apart by its `kind`"""
 
 

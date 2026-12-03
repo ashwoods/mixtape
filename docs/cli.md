@@ -191,6 +191,11 @@ Commands:
   expose(element: string)                                 Expose the elements of the name of `element`, a key or a name, and those of that name that come later: their properties and action signals join the model.
   undo()                                                  Undo the last change of the history, and return what it was.
   redo()                                                  Redo the last change undone, and return what it was.
+  insert(element: string, after: string)                  Put `element` after the element `after`, and return the keys of what it put in.
+  remove(element: string)                                 Take out `element` and link its neighbours.
+  replace(element: string, by: string)                    Put `by` in the place of `element`, and return the keys of what it put in.
+  branch(tee: string, element: string)                    Link `element` to a new pad of `tee`, and return the keys of what it put in.
+  prune(element: string)                                  Take out `element`, on a pad of a tee, and the chain after it down to its sink.
   shout(word: string, times: integer = 2)                 Repeat a word.
 
 Properties:
@@ -570,7 +575,7 @@ $ mixtape get 8047 vol.volum; echo "exit status $?"
 $ mixtape set 8047 vol.volume=11; echo "exit status $?"
 $ mixtape call 8047 pause
 $ mixtape call 8047 eos; echo "exit status $?"
-$ mixtape call 8047 | tail -4
+$ mixtape call 8047 | tail -9
 $ kill -INT $!; wait
 error: unknown property 'vol.volum': did you mean 'vol.volume'?
 exit status 2
@@ -579,9 +584,14 @@ exit status 2
 error: EOS needs a playing pipeline that is not at its EOS
 exit status 1
 Unavailable now:
-  eos   EOS needs a playing pipeline that is not at its EOS
-  undo  Nothing to undo
-  redo  Nothing to redo
+  eos      EOS needs a playing pipeline that is not at its EOS
+  undo     Nothing to undo
+  redo     Nothing to redo
+  insert   Change the pipeline while it plays or is stopped, not while it is paused
+  remove   Change the pipeline while it plays or is stopped, not while it is paused
+  replace  Change the pipeline while it plays or is stopped, not while it is paused
+  branch   Change the pipeline while it plays or is stopped, not while it is paused
+  prune    Change the pipeline while it plays or is stopped, not while it is paused
 ```
 
 A server that cannot be reached, or that does not answer as mixtape does, exits 1:
@@ -633,6 +643,11 @@ Commands:
   expose(element: string)                                 Expose the elements of the name of `element`, a key or a name, and those of that name that come later: their properties and action signals join the model.
   undo()                                                  Undo the last change of the history, and return what it was.
   redo()                                                  Redo the last change undone, and return what it was.
+  insert(element: string, after: string)                  Put `element` after the element `after`, and return the keys of what it put in.
+  remove(element: string)                                 Take out `element` and link its neighbours.
+  replace(element: string, by: string)                    Put `by` in the place of `element`, and return the keys of what it put in.
+  branch(tee: string, element: string)                    Link `element` to a new pad of `tee`, and return the keys of what it put in.
+  prune(element: string)                                  Take out `element`, on a pad of a tee, and the chain after it down to its sink.
   leaks.checkpoint()                                      The change in live objects by type since the last checkpoint
   leaks.reset()                                           Forget the live objects counted so far, and go on tracking
 

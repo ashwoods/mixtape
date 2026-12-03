@@ -269,6 +269,12 @@ class Watcher:
             if not peer.is_linked() and pad.link(peer) == Gst.PadLinkReturn.OK:
                 return
 
+    def repeer(self, old: Gst.Pad, new: Gst.Pad) -> None:
+        """A change linked the pad that fed `old` to `new` instead: a sometimes pad that comes
+        again links to `new`, not around it."""
+        for peers in self._relinks.values():
+            peers[:] = [new if peer == old else peer for peer in peers]
+
     # -- the pipeline's shape: GraphChanged and ModelChanged -- #
 
     def _inside(self, gobject: Gst.Object) -> bool:

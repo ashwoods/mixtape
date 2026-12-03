@@ -69,7 +69,7 @@ async def main() -> None:
     async with Testcard.from_description() as card:
         spec = card.describe()
         print("commands:", ", ".join(sorted(spec.commands)))
-        # > commands: eos, expose, pause, play, redo, seek, show, stop, undo
+        # > commands: branch, eos, expose, insert, pause, play, prune, redo, remove, replace, seek, show, stop, undo
         print("properties:", ", ".join(sorted(spec.properties)))
         # > properties: duration, ended, frames, pattern, position, state
         print("pattern:", card.get("pattern"))

@@ -349,6 +349,41 @@ async def test_the_history_over_rest_and_the_websocket(served: Served) -> None:
 
 
 @pytest.mark.asyncio
+async def test_an_insert_over_rest_is_in_the_history(served: Served) -> None:
+    client = served.client
+    await served.player.play()
+    body = {"element": "identity name=id drop-probability=0.5", "after": "q"}
+    response = await client.post("/api/commands/insert", json=body)
+    assert response.json() == {"result": ["id"]}
+    graph = (await client.get("/api/graph")).json()
+    assert {(link["source"], link["sink"]) for link in graph["links"]} >= {
+        ("q", "id"),
+        ("id", "sink"),
+    }
+    (change,) = (await client.get("/api/history")).json()["changes"]
+    assert change == {
+        "kind": "insert",
+        "label": "insert id after q",
+        "origin": None,
+        "bin": None,
+        "upstream": {"element": "q", "pad": "src"},
+        "downstream": {"element": "sink", "pad": "sink"},
+        "elements": [
+            {
+                "factory": "identity",
+                "name": "id",
+                "properties": {"drop-probability": 0.5},
+                "sink_pad": "sink",
+                "src_pad": "src",
+            }
+        ],
+    }
+    again = await client.post("/api/commands/insert", json=body)
+    assert again.status_code == 409
+    assert again.json()["detail"] == "The pipeline has an element named 'id' already"
+
+
+@pytest.mark.asyncio
 async def test_an_element_added_later_comes_as_a_graph_and_a_model_with_its_values(
     served: Served, Gst: Any
 ) -> None:

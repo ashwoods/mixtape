@@ -78,10 +78,19 @@ class History:
         self._changed()
 
     def undo_refusal(self) -> str | None:
-        return None if self._position else "Nothing to undo"
+        if not self._position:
+            return "Nothing to undo"
+        return self._refusal(self._changes[self._position - 1])
 
     def redo_refusal(self) -> str | None:
-        return None if self._position < len(self._changes) else "Nothing to redo"
+        if self._position == len(self._changes):
+            return "Nothing to redo"
+        return self._refusal(self._changes[self._position])
+
+    def _refusal(self, change: ChangeSpec) -> str | None:
+        """Why `change` cannot be applied now, or undone: a change to the topology waits as
+        a new one does."""
+        return None if isinstance(change, SetChangeSpec) else self._player._editor.refusal()
 
     async def undo(self) -> str:
         """Apply the inverse of the last applied change, unrecorded, and return its label.
@@ -143,6 +152,8 @@ class History:
         match change:
             case SetChangeSpec(path=path, old=old, new=new):
                 await self._player.set(path, old if undo else new, record=False)
+            case _:
+                await self._player._editor.apply(change, undo=undo)
 
     def _changed(self) -> None:
         self._player._publish(events.HistoryChanged(self.spec()))

@@ -207,8 +207,12 @@ def is_user_named(element: Gst.Element) -> bool:
     `is_named`, and inside plain bins all the way up to the pipeline, not in playbin or
     decodebin (whose `playsink` has no number), nor in the plain bins they make for
     themselves (playsink's `vbin`). The pipeline itself has no parent and counts."""
-    if not is_named(element):
-        return False
+    return is_named(element) and in_plain_bins(element)
+
+
+def in_plain_bins(element: Gst.Element) -> bool:
+    """Inside plain bins all the way up to the pipeline, as the elements a description makes
+    are: not in playbin or decodebin, nor in the plain bins they make for themselves."""
     parent = element.get_parent()
     while parent is not None:
         if parent.__gtype__ not in (Gst.Bin.__gtype__, Gst.Pipeline.__gtype__):

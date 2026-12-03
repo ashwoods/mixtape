@@ -134,8 +134,8 @@ async def test_a_turn_reads_an_element_sets_a_property_and_undo_sets_it_back(Gst
         assert turn[5]["usage"]["requests"] == 3
         assert player.get("q.max-size-buffers") == 7
         # the origin reaches the app's handling, in a task of its own
-        changes = [(c.path, c.origin) for c in player.history.changes]
-        assert changes == [("q.max-size-bytes", None), ("q.max-size-buffers", "assistant")]
+        changes = [(c.label, c.origin) for c in player.history.changes]
+        assert changes == [("set q.max-size-bytes", None), ("set q.max-size-buffers", "assistant")]
         async with httpx.AsyncClient(base_url=chat.url) as client:
             info = (await client.get("/api/assistant")).json()
         assert info == {"model": chat.assistant.model, "changes": 1}
@@ -150,7 +150,8 @@ async def test_a_turn_reads_an_element_sets_a_property_and_undo_sets_it_back(Gst
         ]
         assert player.get("q.max-size-buffers") == 200
         assert player.get("q.max-size-bytes") == 1000
-        assert [(c.path, c.origin) for c in player.history.changes] == [("q.max-size-bytes", None)]
+        changes = [(c.label, c.origin) for c in player.history.changes]
+        assert changes == [("set q.max-size-bytes", None)]
         assert player.history.position == 1
         assert player.get("state") == "playing"
 
@@ -218,6 +219,16 @@ async def test_a_play_that_starts_the_stream_again_needs_approval(Gst: Any) -> N
         reason = approval_reason(player, "POST", "/api/commands/play", None)
         assert reason is not None and "again from the start" in reason
         assert "state playing, ended (EOS)" in overview(player)
+
+
+@pytest.mark.asyncio
+async def test_a_change_to_the_topology_needs_approval(Gst: Any) -> None:
+    async with Player.from_description("videotestsrc ! fakesink") as player:
+        body = {"element": "videoflip", "after": "videotestsrc0"}
+        reason = approval_reason(player, "POST", "/api/commands/insert", body)
+        assert reason is not None
+        assert reason.startswith("Run the command 'insert': Put `element`")
+        assert reason.endswith('Arguments: {"element":"videoflip","after":"videotestsrc0"}')
 
 
 @pytest.mark.asyncio

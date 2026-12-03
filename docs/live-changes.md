@@ -184,7 +184,11 @@ $ kill -INT $!; wait
 ```
 
 The [control page](http.md#the-control-page) disables the commands that cannot run, with the
-reason, and shows the same history.
+reason, and shows the same history. It edits the graph: a **+** on a link inserts there, and an
+element's *Replace*, *Remove*, *+ Branch* and *Prune* tags run the other commands, with *Undo*
+and *Redo* in the graph's header. `GET /api/graph` gives each node its `edits`, the commands
+from this page that its pads and links allow on it, and the page draws a control only where one
+applies. A paused pipeline refuses them all, which `unavailable` says.
 
 ## How a playing pipeline is changed { #how }
 
@@ -269,7 +273,8 @@ that keeps them is recorded, one change for each property it set.
 The [assistant](assistant.md) can run these commands. It asks first: every command that is not
 `play`, `pause`, `expose` or `perf.trial` waits for your approval on the page, and these five,
 `undo` and `redo` are among them. What it changes is recorded with the origin `assistant`, and
-its Undo button is `Player.revert("assistant")`: it undoes the assistant's changes and leaves
-yours, and the `undone` message lists each as `{"label"[, "error"]}`. When you have changed the
-same element since, its Undo keeps that change of the assistant and reports it as kept. You can
-also undo them one by one with `undo`, as any other change, whoever made them.
+the Undo button of its chat is `Player.revert("assistant")`: it undoes the assistant's changes
+and leaves yours, unlike the *Undo* in the graph's header, which steps back one change,
+whoever made it. The `undone` message lists each as `{"label"[, "error"]}`. When you have
+changed the same element since, its Undo keeps that change of the assistant and reports it as
+kept. You can also undo them one by one with `undo`, as any other change, whoever made them.

@@ -8,6 +8,7 @@ file (`write-log`)."""
 
 import asyncio
 import logging
+from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any
@@ -48,6 +49,11 @@ def _keys(player: "Player") -> dict[str, str]:
         name = element.get_name()
         keys[name] = None if name in keys else key
     return {name: key for name, key in keys.items() if key is not None and key != name}
+
+
+def _types(elements: Iterable[Gst.Element]) -> dict[str, str]:
+    """The GType name of each element, by its name, as `stats` gives it in `new-element`."""
+    return {e.get_name(): e.__gtype__.name for e in elements}
 
 
 class Perf(Feature):
@@ -92,8 +98,9 @@ class Perf(Feature):
         Collector.get()  # before the pipeline's elements: their names are in the log
 
     def check(self, player: "Player") -> None:
-        self._names = {e.get_name() for e in player.element_keys().values()}
-        unknown = Collector.get().unknown(self._names)
+        elements = player.element_keys().values()
+        self._names = {e.get_name() for e in elements}
+        unknown = Collector.get().unknown(_types(elements), self._names)
         if unknown:
             raise FeatureError(
                 f"The feature 'perf' has no record of the creation of "
@@ -152,19 +159,22 @@ class Perf(Feature):
     async def _check_added(self, player: "Player") -> None:
         """Warn once for each element added since `check` that was made before the collector
         started: a decodebin's are not, but one the application made early and adds late is."""
-        added = {e.get_name() for e in player.element_keys().values()} - self._names
+        elements = player.element_keys().values()
+        added = {e.get_name() for e in elements} - self._names
         if not added:
             return
         self._names |= added
         loop = asyncio.get_running_loop()
-        unknown = await loop.run_in_executor(_WORKER, Collector.get().unknown, added)  # the log
+        live = _types(elements)  # of the elements, here: the worker only reads the log
+        unknown = await loop.run_in_executor(_WORKER, Collector.get().unknown, live, added)
         if self._recorder is not None and self._recorder.lost:
             return  # the lines lost may have had their creation: the reader warned of those
         for name in unknown:
             logger.warning(
-                "perf has no record of the creation of %r, added to the pipeline after it "
-                "started: it was made before perf set up the debug log, so its measures "
-                "carry a tracer's index instead of its name",
+                "perf has no record of the creation of %r, under that name or as a renamed "
+                "element of its type, added to the pipeline after it started: it was made "
+                "before perf set up the debug log, so its pad measures carry a tracer's "
+                "index instead of its name",
                 name,
             )
 

@@ -26,7 +26,7 @@ RESULT_CAP = 16_000
 READ_PATHS = ("/openapi.json", "/api/model", "/api/graph", "/api/properties")
 ELEMENTS = "/api/elements/"
 COMMANDS = "/api/commands/"
-FREE_COMMANDS = frozenset({"play", "pause", "perf.trial"})
+FREE_COMMANDS = frozenset({"play", "pause", "expose", "perf.trial"})
 """The commands the agent runs without asking: the others (stop, eos, seek, a player's own)
 need the user's approval"""
 

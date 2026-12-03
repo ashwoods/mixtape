@@ -15,7 +15,7 @@ import os
 import re
 import sys
 import threading
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from operator import itemgetter
 from typing import TextIO
 
@@ -211,6 +211,13 @@ class RingTail:
             self.parser.reset()
             if on:
                 self.lost, self._warned = 0, False
+
+    def unknown(self, live: Mapping[str, str], names: Iterable[str]) -> list[str]:
+        """Read what is logged now, then the element `names` the parser knows no creation of,
+        relabelling the renamed ones (see `TracerLog.unknown`)."""
+        with self._lock:
+            self._read()
+            return self.parser.unknown(live, names)
 
     def take(self) -> tuple[list[Sample], dict[str, tuple[int, int]]]:
         """Read what is logged now, then the parser's samples and counts since the last call

@@ -68,10 +68,11 @@ class Player:
     with [`add_handler`][mixtape.Player.add_handler] and [`events()`][mixtape.Player.events].
 
     Its controls and state are described by [`describe()`][mixtape.Player.describe]: the
-    properties of the named elements (all of them with `expose_all`), the aliases declared with
-    [`prop()`][mixtape.prop], the computed properties declared with `@prop`, the commands
-    declared with [`@command`][mixtape.command], and the built-ins. The features it enables
-    add their own, as `feature.name`.
+    properties of the exposed elements (the named ones, those whose names are in `expose` or
+    given to the [`expose`][mixtape.Player.expose] command, or all with `expose_all`), the
+    aliases declared with [`prop()`][mixtape.prop], the computed properties declared with
+    `@prop`, the commands declared with [`@command`][mixtape.command], and the built-ins.
+    The features it enables add their own, as `feature.name`.
     """
 
     features: ClassVar[Sequence[str | type[Feature]]] = ()
@@ -109,6 +110,7 @@ class Player:
         pipeline: Gst.Pipeline,
         *,
         expose_all: bool = False,
+        expose: Iterable[str] = (),
         features: Iterable[FeatureSpec] = (),
     ) -> None:
         self._features = resolve_all(features, type(self).features)
@@ -125,7 +127,7 @@ class Player:
         self._machine = StateMachine(self)  # the only owner of the pipeline's state
         self._bus = Bus(self, self._machine)
         self._events = events.Broadcast()
-        self._model = ModelBuilder(self, expose_all=expose_all)
+        self._model = ModelBuilder(self, expose_all=expose_all, expose=expose)
         self._watch = Watcher(self, self._model)
         self._attached: list[Feature] = []  # in the order they attached
         for alias in self._declarations().props.values():
@@ -139,6 +141,7 @@ class Player:
         description: str | None = None,
         *,
         expose_all: bool = False,
+        expose: Iterable[str] = (),
         features: Iterable[FeatureSpec] = (),
     ) -> Self:
         """Build a player from a `gst-launch` style pipeline description, by default the
@@ -168,10 +171,13 @@ class Player:
             pipeline = Gst.Pipeline.new(None)
             pipeline.add(element)
             element = pipeline
-        if not resolved:  # a subclass whose `__init__` predates features still works
-            player = cls(element, expose_all=expose_all)
-        else:
-            player = cls(element, expose_all=expose_all, features=resolved)
+        # a subclass whose `__init__` predates features or `expose` still works without them
+        options: dict[str, Any] = {"expose_all": expose_all}
+        if expose := list(expose):
+            options["expose"] = expose
+        if resolved:
+            options["features"] = resolved
+        player = cls(element, **options)
         player._description = description
         return player
 
@@ -429,6 +435,17 @@ class Player:
             raise CommandError(f"The pipeline could not seek to {position} s")
         self._machine.flushed()  # the flush clears it: the stream goes on
 
+    @command
+    def expose(self, element: str) -> None:
+        """Expose the elements of the name of `element`, a key or a name, and those of that
+        name that come later: their properties and action signals join the model.
+
+        For an element the pipeline made itself, such as the sink an `autovideosink` makes
+        when it starts. Its name stays exposed when the element goes and another of that name
+        comes, as on the next play."""
+        self._model.expose(element)
+        self._shape_changed()  # publishes ModelChanged, and its property changes from now
+
     async def send_eos(self, timeout: float | None = None) -> None:
         """Send an EOS event and wait for the EOS message it causes."""
         self.setup()
@@ -567,7 +584,8 @@ class Player:
         self._publish(events.PropertyChanged(path, None, None, self.get(path)))
 
     def exposed_elements(self) -> dict[str, Gst.Element]:
-        """The elements the model exposes by key: the named ones, or all with `expose_all`.
+        """The elements the model exposes by key: the named ones, those of the names exposed
+        (`expose`), or all with `expose_all`.
         The pipeline itself counts too: `playbin name=pb` is the pipeline."""
         return self._model.exposed_elements()
 

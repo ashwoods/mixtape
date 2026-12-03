@@ -137,6 +137,43 @@ def test_the_tracer_log_keeps_commas_and_quotes_in_names() -> None:
     ]
 
 
+def test_the_tracer_log_finds_a_renamed_element_by_its_type_and_relabels_it() -> None:
+    def new(ix: int, name: str, kind: str) -> None:
+        parser.record(
+            f"new-element, thread-id=(guint64)1, ts=(guint64){ix * 10}, ix=(uint){ix}, "
+            f"parent-ix=(uint)4294967295, name=(string){name}, type=(string){kind}, "
+            "is-bin=(boolean)0;"
+        )
+
+    def buffer(ix: int) -> None:
+        parser.record(
+            f"buffer, thread-id=(guint64)1, ts=(guint64)50, pad-ix=(uint)9, element-ix=(uint){ix}, "
+            "buffer-size=(uint)4, buffer-ts=(guint64)0, buffer-duration=(guint64)0, "
+            "buffer-flags=(GstBufferFlags)0, buffer-refcount=(uint)1;"
+        )
+
+    parser = TracerLog()
+    new(1, "src", "GstFakeSrc")
+    new(2, "gone", "GstIdentity")  # an element of an earlier pipeline
+    new(3, "identity0", "GstIdentity")  # created as, renamed to `renamed` since
+    assert parser.types == {1: "GstFakeSrc", 2: "GstIdentity", 3: "GstIdentity"}
+    live = {"src": "GstFakeSrc", "renamed": "GstIdentity", "x": "GstQueue"}
+    # `x` has no record of its type; `renamed` is the newest of its own that nothing has
+    # the name of now, not `gone`
+    assert parser.unknown(live, ["src", "renamed", "x"]) == ["x"]
+    assert parser.elements == {1: "src", 2: "gone", 3: "renamed"}
+    assert parser.created == {"src": 10, "gone": 20, "renamed": 30}
+    buffer(3)
+    assert next(iter(parser.take()[1])).startswith("renamed:")
+    assert parser.unknown(live, ["renamed"]) == []  # known now: a second call changes nothing
+    assert parser.elements[3] == "renamed"
+    # the bin makes it again on the next play, as identity1, and renames it: the newer wins
+    new(4, "identity1", "GstIdentity")
+    assert parser.unknown(live, ["renamed"]) == []
+    assert parser.elements[4] == "renamed" and parser.created["renamed"] == 40
+    assert "identity1" not in parser.created
+
+
 # -- aggregation -- #
 
 
@@ -424,6 +461,62 @@ def test_perf_refuses_a_pipeline_built_before_its_log() -> None:
     message = json.loads(done.stdout.splitlines()[-1])
     assert "no record of the creation of 'fakesink0', 'pipeline0', 'q', 'videotestsrc0'" in message
     assert "Player.from_description" in message
+
+
+RENAMED = textwrap.dedent("""
+    import json
+    import gi
+    gi.require_version("Gst", "1.0")
+    from gi.repository import Gst
+    from mixtape.features.perf import _types
+    from mixtape.features.perf.collect import Collector, prepare
+
+    prepare()
+    Gst.init(None)
+    early = Gst.ElementFactory.make("fakesink", "early")  # before the log: no record
+    collector = Collector.get()
+    unknown = collector.unknown(_types([early]), ["early"])
+
+    # as glimagesinkbin makes its sink: created as `identity0`, then renamed
+    pipeline = Gst.Pipeline.new("p")
+    src = Gst.ElementFactory.make("fakesrc", "src")
+    src.set_property("num-buffers", 3)
+    renamed = Gst.ElementFactory.make("identity")
+    created = renamed.get_name()
+    renamed.set_name("renamed")
+    sink = Gst.ElementFactory.make("fakesink", "sink")
+    for element in (src, renamed, sink):
+        pipeline.add(element)
+    Gst.Element.link_many(src, renamed, sink)
+    elements = [early, src, renamed, sink]
+    found = collector.unknown(_types(elements), ["renamed", "src", "sink"])
+
+    subscription = collector.start()
+    pipeline.set_state(Gst.State.PLAYING)
+    pipeline.get_bus().timed_pop_filtered(10 * Gst.SECOND, Gst.MessageType.EOS)
+    pipeline.set_state(Gst.State.NULL)
+    samples, counts = subscription.take()
+    print(json.dumps({"unknown": unknown, "found": found, "created": created,
+                      "pads": sorted(counts)}))
+""")
+
+
+def test_perf_knows_an_element_that_was_renamed_after_its_creation() -> None:
+    """glimagesinkbin creates its sink as `glimagesink0` and renames it `sink`: perf refused
+    `inspect --feature perf "videotestsrc ! glimagesink"`, with no record of `sink`."""
+    done = subprocess.run(
+        [sys.executable, "-c", RENAMED],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        env=run_env(),
+    )
+    assert done.returncode == 0, done.stderr
+    result = json.loads(done.stdout.splitlines()[-1])
+    assert result["created"] == "identity0"
+    assert result["unknown"] == ["early"]  # made before the log: still unknown
+    assert result["found"] == []
+    assert result["pads"] == ["renamed:src", "src:src"]  # the live name, not `identity0`
 
 
 def run_env() -> dict[str, str]:

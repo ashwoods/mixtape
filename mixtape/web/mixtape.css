@@ -89,6 +89,13 @@ button, input, select { font: inherit; color: inherit; }
 .ggo { display: flex; align-items: center; align-self: stretch; flex: 1; min-width: 0; padding: 0; border: 0; background: none; cursor: pointer; border-radius: 5px; }
 .gn.folded:not(.exposed):hover { border-style: solid; border-color: var(--faint); color: var(--fg); }
 .gmore { font: 11px var(--mono); color: var(--faint); padding-right: 8px; }
+.gn.hidden:hover, .gn.hidden:focus-within { border-style: solid; border-color: var(--faint); color: var(--fg); }
+.gx {
+  position: absolute; top: -8px; right: 8px; padding: 0 4px; border-radius: 3px; display: none;
+  font: 500 10.5px/15px var(--sans); color: var(--accent); background: var(--bg);
+}
+.gn.hidden:hover .gx, .gn.hidden:focus-within .gx { display: inline; }
+.gbh button.gname.hidden { color: var(--muted); text-decoration-style: dashed; }
 .gfold {
   flex: none; width: 18px; height: 18px; margin: 0 -4px 0 4px; padding: 0; border: 0; border-radius: 4px;
   background: none; cursor: pointer; display: inline-flex; align-items: center; justify-content: center;

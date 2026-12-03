@@ -25,6 +25,7 @@ SAMPLES: list[Sample] = [
             '{"state":"playing","position":',
         ),
     ),
+    run(PAGE, "expose", "api/commands/expose", exact=True),
     run(PAGE, "patch-and-pause", '"volume": 0.5, "mute": true', exact=True),
     run(PAGE, "alias-and-command", "shout", exact=True),
     run(

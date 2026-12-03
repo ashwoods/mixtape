@@ -331,10 +331,12 @@ class Watcher:
         keys do."""
         self._shape_flush = None
         keys = self._host.element_keys()
-        renamed = {e: key for key, e in keys.items() if e in self._watched}
-        for element, key in renamed.items():  # a namesake came: `q` is `a.q` now
-            if self._watched[element] != key:
-                self._unwatch(element)
+        for key, element in keys.items():
+            if element in self._watched:  # a namesake came: `q` is `a.q` now
+                if self._watched[element] != key:
+                    self._unwatch(element)
+                    self._watch(element, key)
+            else:  # exposed since, by `expose`; a no-op for one that is not
                 self._watch(element, key)
         graph = self._model.graph_of(keys)
         if graph != self._graph_seen:

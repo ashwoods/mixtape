@@ -582,6 +582,58 @@ async def test_a_namesake_renames_an_element_and_its_changes_follow(Gst):
         assert (await next_change(stream, "a.q.max-size-buffers")).value == 7
 
 
+# -- expose -- #
+
+
+@pytest.mark.asyncio
+async def test_expose_exposes_a_name_inside_a_bin_now_and_when_it_comes_again(Gst):
+    async with Player.from_description("fakesrc ! decodebin name=d") as player:
+        stream = player.events()
+        inner = Gst.ElementFactory.make("identity", "inner")
+        player.pipeline.get_by_name("d").add(inner)  # a child of a bin that is not plain
+        assert "inner" not in player.describe().elements
+        assert await player.invoke("expose", element="inner") is None
+        assert "inner" in player.describe().elements  # at once
+        changed = await next_event(stream, ModelChanged, lambda e: "inner" in e.model.elements)
+        assert changed.model == player.describe()
+        threading.Thread(target=inner.set_property, args=("sleep-time", 3)).start()
+        assert (await next_change(stream, "inner.sleep-time")).value == 3
+        # gone, and another of its name comes, as a bin makes its child again on the next play
+        player.pipeline.get_by_name("d").remove(inner)
+        await next_event(stream, ModelChanged, lambda e: "inner" not in e.model.elements)
+        again = Gst.ElementFactory.make("identity", "inner")
+        player.pipeline.get_by_name("d").add(again)
+        await next_event(stream, ModelChanged, lambda e: "inner" in e.model.elements)
+        threading.Thread(target=again.set_property, args=("sleep-time", 4)).start()
+        assert (await next_change(stream, "inner.sleep-time")).value == 4
+
+
+@pytest.mark.asyncio
+async def test_expose_brings_action_signals_and_refuses_an_unknown_element(Gst):
+    async with Player.from_description("appsrc ! fakesink") as player:
+        assert "appsrc0.end-of-stream" not in player.describe().commands
+        await player.invoke("expose", element="appsrc0")
+        assert "appsrc0.end-of-stream" in player.describe().commands
+        with pytest.raises(UnknownNameError, match="Unknown element 'appsrc'") as caught:
+            await player.invoke("expose", element="appsrc")
+        assert caught.value.hint == "did you mean 'appsrc0'?"
+
+
+def test_expose_takes_a_key_and_exposes_the_namesakes_too(Gst):
+    player = Player.from_description("fakesrc ! decodebin name=a fakesrc ! decodebin name=b")
+    for bin in "ab":
+        player.pipeline.get_by_name(bin).add(Gst.ElementFactory.make("identity", "inner"))
+    player.expose("a.inner")
+    assert {"a.inner", "b.inner"} <= set(player.describe().elements)
+
+
+def test_expose_at_construction_covers_elements_that_come_later(Gst):
+    player = Player.from_description("fakesrc ! decodebin name=d", expose=["later"])
+    assert set(player.describe().elements) == {"d"}
+    player.pipeline.get_by_name("d").add(Gst.ElementFactory.make("identity", "later"))
+    assert set(player.describe().elements) == {"d", "later"}
+
+
 @pytest.mark.asyncio
 async def test_a_summary_is_the_first_paragraph_on_one_line(Gst):
     class Wrapped(Player):

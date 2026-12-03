@@ -46,7 +46,10 @@ an element's properties; GET /api/graph the elements, their links and caps; GET 
 the player's state, position and its own properties. PATCH /api/elements/KEY with {"property": \
 value} sets properties of an element; PATCH /api/properties sets the player's. POST \
 /api/commands/NAME runs a command with its arguments as the body. A property path is \
-`element.property`, such as `q.max-size-buffers`. Prefer /api/elements/KEY and /api/graph: \
+`element.property`, such as `q.max-size-buffers`. Only exposed elements have properties and \
+commands in the API; /api/graph lists every element, with `exposed`. Expose one, such as the \
+sink an autovideosink makes, with POST /api/commands/expose {"element": KEY}: that changes \
+nothing in the pipeline. Prefer /api/elements/KEY and /api/graph: \
 /api/model describes everything at once and is large; /openapi.json documents the API. Errors \
 come back as `HTTP status: {"detail", "code", "hint"}`.
 - `logs` reads the recent Python log records, the pipeline's bus events (state changes, end of \
@@ -60,7 +63,7 @@ run POST /api/commands/perf.trial with {"set": {"path": value, ...}, "seconds": 
 returns how each metric changed; it always sets them back unless keep is true. It needs the \
 perf feature (`mixtape run --feature perf`); the overview says whether it is on.
 
-Reading, setting properties, play, pause and perf.trial run at once. Other commands (stop, \
+Reading, setting properties, play, pause, expose and perf.trial run at once. Other commands (stop, \
 eos, seek, ...) and debug levels above INFO wait for the user's approval; a denial comes back \
 as the tool's result: respect it. The user can undo your property changes from the page.
 
@@ -163,7 +166,7 @@ async def _decide(ctx: RunContext[Deps], requests: DeferredToolRequests) -> Defe
 
 def overview(player: Player) -> str:
     """What the agent knows of the pipeline at the start of a run: its state, the commands it
-    can run now, and the exposed elements with their writable properties."""
+    can run now, the exposed elements with their writable properties, and the others."""
     spec = player.describe()
     unavailable = player.unavailable()
     lines = [
@@ -180,6 +183,8 @@ def overview(player: Player) -> str:
     for key, element in spec.elements.items():
         writable = [n for n, p in element.properties.items() if p.writable]
         lines.append(f"- {key}: {element.factory}: {', '.join(writable) or '-'}")
+    if hidden := [key for key in player.element_keys() if key not in spec.elements]:
+        lines.append("Not exposed (POST /api/commands/expose): " + ", ".join(hidden))
     text = "\n".join(lines)
     if len(text) > OVERVIEW_CAP:
         text = text[:OVERVIEW_CAP] + "\n[cut: GET /api/graph lists every element]"

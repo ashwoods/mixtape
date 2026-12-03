@@ -24,6 +24,7 @@ from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from mixtape import Player, command
 from mixtape.features.perf.reader import RingTail
 from mixtape.interfaces.assistant import Assistant
+from mixtape.interfaces.assistant.agent import overview
 from mixtape.interfaces.assistant.api import RESULT_CAP, cap, refusal
 from mixtape.interfaces.assistant.logs import BUDGET, TEXT_CAP, LogStore, parse_levels
 from mixtape.interfaces.http import create_app, serve
@@ -177,6 +178,31 @@ async def test_a_command_that_stops_the_pipeline_waits_for_the_users_approval(Gs
         result = next(m for m in turn if m["type"] == "tool_result")
         assert result["outcome"] == "success"
         assert player.get("state") == "null"
+
+
+@pytest.mark.asyncio
+async def test_an_element_that_is_not_exposed_is_exposed_without_asking(Gst: Any) -> None:
+    player = Player.from_description(LIVE)
+    (sink,) = [key for key in player.element_keys() if key.startswith("fakesink")]
+    assert "Not exposed (POST /api/commands/expose): " in overview(player)
+    assert sink in overview(player).rpartition("Not exposed")[2]
+    script = Script(
+        ("api", {"method": "GET", "path": f"/api/elements/{sink}"}),
+        ("api", {"method": "POST", "path": "/api/commands/expose", "body": {"element": sink}}),
+        ("api", {"method": "GET", "path": f"/api/elements/{sink}"}),
+        "Read the sink.",
+    )
+    async with chatting(player, script) as chat, websockets.connect(chat.ws_url) as ws:
+        await message(ws)  # hello
+        await prompt(ws, "Is the sink in sync?")
+        turn = await until(ws, of_type("done"))
+        assert "approval" not in [m["type"] for m in turn]
+        refused, exposed, read = [m for m in turn if m["type"] == "tool_result"]
+        assert refused["content"].startswith("HTTP 404: ")
+        assert "/api/commands/expose" in refused["content"]
+        assert exposed["outcome"] == "success"
+        assert json.loads(read["content"])["sync"] is False
+        assert sink not in overview(player).rpartition("Not exposed")[2]
 
 
 @pytest.mark.asyncio

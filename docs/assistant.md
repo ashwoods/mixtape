@@ -51,7 +51,7 @@ the pipeline's state or behaviour is either free or waits for your answer on the
 |---|---|
 | Read: `GET` of the model, the graph, the properties of the player and of an element, and `/openapi.json` | does it |
 | Set properties of an element or of the player, with `PATCH` | does it, and [journals it](#undo) |
-| Run `play`, `pause` or [`perf.trial`](#perf-trial) | does it |
+| Run `play`, `pause`, [`expose`](concepts.md#only-named-elements-are-exposed) or [`perf.trial`](#perf-trial) | does it |
 | Run any other command: `stop`, `eos`, `seek`, those of your player class and those that features add | asks you |
 | Read the logs | does it |
 | Raise GStreamer's debug level above INFO for a category | asks you |
@@ -59,7 +59,7 @@ the pipeline's state or behaviour is either free or waits for your answer on the
 
 A card on the page says what it asks to do, with the command and its arguments, and has a
 button to approve and one to deny. A denial goes back to the model as the result of the call, and it is
-told to respect it. The free commands are those three, `play`, `pause` and `perf.trial`; any
+told to respect it. The free commands are those four, `play`, `pause`, `expose` and `perf.trial`; any
 other command that a feature or your player class adds asks.
 
 A property change is not asked about: it can point a `filesink` at another file or lower a
@@ -76,7 +76,10 @@ correct a name that is wrong. A result is cut at 16,000 characters, with a note 
 
 With every request to the model it is given an overview of the pipeline: its state, whether
 `perf` is on, the commands that can run now, and each exposed element with its writable
-properties, cut at 6,000 characters. It reads `GET /api/graph` for the rest.
+properties, cut at 6,000 characters. After them it lists the elements that are not exposed, as
+`Not exposed (POST /api/commands/expose): a, b`, and its instructions tell it to expose one,
+such as the `sink` of an `autovideosink`, before it reads or tunes it. Exposing changes nothing in
+the pipeline. It reads `GET /api/graph` for the rest.
 
 ## The `logs` tool { #logs }
 

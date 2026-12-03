@@ -4,7 +4,7 @@ and `stats` tracers, and the CSV logs of the gst-plugins-rs tracers.
 Both run off the streaming threads and off the loop: they read files GStreamer wrote."""
 
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 
 from .metrics import Sample
 
@@ -24,7 +24,8 @@ _LATENCY = re.compile(
     rf", sink-element=\(string\){_STR}, sink=\(string\).*?, time={_U64}, ts={_U64}"
 )
 _NEW_ELEMENT = re.compile(
-    rf"ts={_U64}, ix=\(uint\)(\d+), parent-ix=\(uint\)\d+, name=\(string\){_STR}, type="
+    rf"ts={_U64}, ix=\(uint\)(\d+), parent-ix=\(uint\)\d+, name=\(string\){_STR}"
+    rf", type=\(string\)([^,;]*)"
 )
 _NEW_PAD = re.compile(rf"ix=\(uint\)(\d+), parent-ix=\(uint\)(\d+), name=\(string\){_STR}, type=")
 _BUFFER = re.compile(
@@ -46,6 +47,7 @@ class TracerLog:
         """Whether it keeps samples and counts; it reads the names either way"""
         self.elements: dict[int, str] = {}
         self.created: dict[str, int] = {}  # element name: ts of its last `new-element`
+        self.types: dict[int, str] = {}  # element index: its GType name
         self.pads: dict[int, str] = {}  # pad index: its name
         self.samples: list[Sample] = []
         self.counts: dict[str, list[int]] = {}  # `element:pad`: [buffers, bytes]
@@ -93,10 +95,47 @@ class TracerLog:
         elif name == "new-element":
             if m := _NEW_ELEMENT.search(payload):
                 name = self.elements[int(m[2])] = m[3]
+                self.types[int(m[2])] = m[4]
                 self.created[name] = int(m[1])
         elif name == "new-pad":
             if m := _NEW_PAD.search(payload):
                 self.pads[int(m[1])] = m[3]
+
+    def unknown(self, live: Mapping[str, str], names: Iterable[str]) -> list[str]:
+        """Those of the element `names` that it has no record of the creation of, sorted. `live`
+        is every element of the pipeline now: its name and its GType name.
+
+        `new-element` has the name an element is created with, and some are renamed right
+        after (glimagesinkbin makes its sink `glimagesink0` and calls it `sink`). So an element
+        with no record under its name is looked for as a renamed one: a record of its GType
+        whose name no element of the pipeline has now. Of several (an element that is gone, of
+        an earlier pipeline) the one with the highest index is taken, the most recent: a rename
+        follows its creation at once, so the element is among the newest of its type. Its index
+        is relabelled, so that later records carry the name the element has now. An element
+        that nothing matches is unknown.
+
+        A bin that makes its child again (on the next play) renames the new one too: so a
+        record under the name itself only wins over a renamed one that is older. Pass only
+        the names of elements that are new, then.
+
+        Call it on the thread that feeds the parser, while nothing else does."""
+        unknown: list[str] = []
+        for name in sorted(set(names)):
+            candidates = [
+                ix
+                for ix, kind in self.types.items()
+                if kind == live[name]
+                and (self.elements[ix] == name or self.elements[ix] not in live)
+            ]
+            if not candidates:
+                if name not in self.created:
+                    unknown.append(name)
+                continue
+            ix = max(candidates)
+            if self.elements[ix] != name:
+                self.created[name] = self.created.pop(self.elements[ix], 0)
+                self.elements[ix] = name
+        return unknown
 
     def _buffer(self, ts: int, pad: int, element: int, size: int) -> None:
         subject = f"{self.elements.get(element, element)}:{self.pads.get(pad, pad)}"

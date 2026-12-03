@@ -3,7 +3,7 @@ graph of its pipeline, and the elements, keys and paths the model reads and writ
 
 import logging
 from collections import Counter
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import replace
 from typing import Any, Literal, NamedTuple, Protocol
 
@@ -32,6 +32,9 @@ from ..spec import GraphSpec, LinkSpec, NodeSpec, PlayerSpec
 from .util import _retrying
 
 logger = logging.getLogger("mixtape.player")  # the player's: the CLI filters on its name
+
+NOT_EXPOSED = "expose it with the command 'expose', name it, or use expose_all"
+"""How to reach an element the model does not expose"""
 
 
 def _real_peer(pad: Gst.Pad) -> Gst.Pad | None:
@@ -86,9 +89,10 @@ class ModelBuilder:
     """The model of one player: its commands and computed properties, built again when the
     exposed elements change, and what reads the pipeline for them."""
 
-    def __init__(self, host: Host, *, expose_all: bool) -> None:
+    def __init__(self, host: Host, *, expose_all: bool, expose: Iterable[str] = ()) -> None:
         self._host = host
         self._expose_all = expose_all
+        self._exposed_names = set(expose)  # exposed by name, those to come too
         self._unchecked: set[str] = set()  # the commands whose failing check was logged
         self._commands: dict[str, _Bound] = {}  # until `rebuild`
         self._computed: dict[str, tuple[Computed[Any], object]] = {}
@@ -247,7 +251,23 @@ class ModelBuilder:
         return {key: e for key, e in self._host.element_keys().items() if self.is_exposed(e)}
 
     def is_exposed(self, element: Gst.Element) -> bool:
-        return self._expose_all or is_user_named(element)
+        return (
+            self._expose_all or element.get_name() in self._exposed_names or is_user_named(element)
+        )
+
+    def expose(self, element: str) -> None:
+        """Expose the elements named as the element of key `element` is, now and later, and
+        build the commands again. An element of no key or name raises."""
+        keys = self._host.element_keys()
+        if (found := keys.get(element)) is not None:
+            name = found.get_name()
+        elif any(e.get_name() == element for e in keys.values()):
+            name = element
+        else:
+            hint = hints.did_you_mean(element, keys)
+            raise UnknownNameError(f"Unknown element {element!r}", hint=hint)
+        self._exposed_names.add(name)
+        self.rebuild()
 
     def resolve(
         self,
@@ -291,7 +311,7 @@ class ModelBuilder:
         if element is None or ps is None or codec is None:
             raise UnknownNameError(f"Unknown property {path!r}")
         if exposed and not self.is_exposed(element):
-            raise UnknownNameError(f"{name!r} is not exposed: name it or use expose_all")
+            raise UnknownNameError(f"{name!r} is not exposed: {NOT_EXPOSED}")
         return element, ps, codec
 
     def read_builtin(self, path: str) -> Any:

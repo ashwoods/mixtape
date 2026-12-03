@@ -89,7 +89,9 @@ flowchart LR
 Only elements with a name of your own are in the model:
 [`describe().elements`](reference.md#mixtape.Player.describe) lists the
 pipeline, `src` and `sink` here, and not `videotestsrc0`. Give a name to what you want to
-read and set, or pass `expose_all=True` to expose every element.
+read and set, pass `expose=["videotestsrc0"]` to expose the elements of a name, also those that
+come later, or pass `expose_all=True` to expose every element. A running player exposes a name
+with its [`expose` command](concepts.md#only-named-elements-are-exposed).
 
 ## Subclass Player
 
@@ -117,7 +119,7 @@ What each part does:
 - `description` is the pipeline of the class. `Testcard.from_description()`
   builds it, and so do `mixtape run examples/testcard.py:Testcard` and
   `mixtape inspect examples/testcard.py:Testcard`. A subclass with its own `__init__` takes the
-  pipeline and passes the keyword arguments on (`expose_all`, `features`) to `super().__init__`.
+  pipeline and passes the keyword arguments on (`expose_all`, `expose`, `features`) to `super().__init__`.
 - [`prop("src.pattern")`](reference.md#mixtape.prop) declares an alias of an element property: `pattern` in the model, with the
   type, the range and the value of `src.pattern`, and a description of your own (and a `label`
   for the page). Reading `card.pattern` is `card.get("pattern")`. A property is set with

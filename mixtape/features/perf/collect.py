@@ -12,7 +12,7 @@ import os
 import tempfile
 import threading
 import time
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -177,12 +177,12 @@ class Collector:
             )
         return (before + after) // 2 - ts
 
-    def unknown(self, names: Iterable[str]) -> list[str]:
-        """Those of the element `names` that it saw no creation of (`new-element`): made before
-        it started, so what the tracers measure of them has no name."""
-        self.tail.catch_up()
-        created = self.tail.parser.created  # for good: `reset` keeps the names
-        return sorted({name for name in names if name not in created})
+    def unknown(self, live: Mapping[str, str], names: Iterable[str]) -> list[str]:
+        """Those of the element `names` that it saw no creation of (`new-element`), under their
+        name or, renamed, as one of their GType: made before it started, so what the tracers
+        measure of them has no name. `live` is every element of the pipeline, its name and its
+        GType name (see `TracerLog.unknown`, which relabels the renamed ones)."""
+        return self.tail.unknown(live, names)
 
     def now(self) -> int:
         """Nanoseconds since GStreamer initialised."""

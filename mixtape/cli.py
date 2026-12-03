@@ -131,6 +131,15 @@ Target = Annotated[list[str], typer.Argument(metavar="TARGET", hidden=True, call
 ExposeAll = Annotated[
     bool, typer.Option("--expose-all", help="expose every element, not only the named ones")
 ]
+Expose = Annotated[
+    list[str] | None,
+    typer.Option(
+        "--expose",
+        metavar="NAME",
+        show_default=False,
+        help="expose the elements of this name, also those that come later; repeatable",
+    ),
+]
 Features = Annotated[
     list[str] | None,
     typer.Option("--feature", metavar="NAME[,KEY=VALUE…]", show_default=False, help=FEATURE_HELP),
@@ -339,6 +348,7 @@ def run(
         ),
     ] = False,
     expose_all: ExposeAll = False,
+    expose: Expose = None,
     feature: Features = None,
     verbose: Verbose = 0,
 ) -> int:
@@ -361,7 +371,7 @@ def run(
             return EXIT_USAGE
     if assistant_model is not None and not _assistant_usable(http):
         return EXIT_USAGE
-    player = _load_player(target, expose_all, feature or [])
+    player = _load_player(target, expose_all, expose or [], feature or [])
     if player is None:
         return EXIT_USAGE
     assistant: Assistant | None = None
@@ -433,6 +443,7 @@ def inspect(
         bool, typer.Option("--json", help="print the model as JSON, and errors as JSON on stderr")
     ] = False,
     expose_all: ExposeAll = False,
+    expose: Expose = None,
     feature: Features = None,
     verbose: Verbose = 0,
 ) -> int:
@@ -440,7 +451,7 @@ def inspect(
     _as_json = as_json
     if (code := _start(ctx, verbose)) is not None:
         return code
-    return _inspect(target, as_json, expose_all, feature or [])
+    return _inspect(target, as_json, expose_all, expose or [], feature or [])
 
 
 # -- the client of `run --http`: get, set, call, watch -- #
@@ -943,7 +954,9 @@ def _setup_logging(verbose: int) -> None:
 _PLAYER_CLASS = re.compile(r"(?P<module>.+\.py|[A-Za-z_][\w.]*):(?P<attribute>[A-Za-z_][\w.]*)")
 
 
-def _load_player(words: Sequence[str], expose_all: bool, features: Sequence[str]) -> Player | None:
+def _load_player(
+    words: Sequence[str], expose_all: bool, expose: Sequence[str], features: Sequence[str]
+) -> Player | None:
     """Build the player of the target: a description, or `module:Class` or `file.py:Class` and
     its own. Prints the error and returns None when that fails."""
     from .exceptions import ModelError, PlayerDescriptionError
@@ -953,7 +966,9 @@ def _load_player(words: Sequence[str], expose_all: bool, features: Sequence[str]
     first, *more = target.split(None, 1)
     try:
         if (named := _PLAYER_CLASS.fullmatch(first)) is None:
-            return Player.from_description(target, expose_all=expose_all, features=features)
+            return Player.from_description(
+                target, expose_all=expose_all, expose=expose, features=features
+            )
         if more:
             raise ValueError(
                 f"{first} is a player class and takes no description words; "
@@ -962,7 +977,7 @@ def _load_player(words: Sequence[str], expose_all: bool, features: Sequence[str]
         cls = _import_player_class(named["module"], named["attribute"])
         if cls.description is None:
             raise ValueError(f"{first} has no description to build a player from")
-        return cls.from_description(expose_all=expose_all, features=features)
+        return cls.from_description(expose_all=expose_all, expose=expose, features=features)
     except (PlayerDescriptionError, ModelError) as exc:
         _fail_on(exc)
         return None
@@ -1004,8 +1019,14 @@ def _import_player_class(module: str, attribute: str) -> type[Player]:
 # -- inspect -- #
 
 
-def _inspect(words: Sequence[str], as_json: bool, expose_all: bool, features: Sequence[str]) -> int:
-    player = _load_player(words, expose_all, features)
+def _inspect(
+    words: Sequence[str],
+    as_json: bool,
+    expose_all: bool,
+    expose: Sequence[str],
+    features: Sequence[str],
+) -> int:
+    player = _load_player(words, expose_all, expose, features)
     if player is None:
         return EXIT_USAGE
     spec = player.describe()

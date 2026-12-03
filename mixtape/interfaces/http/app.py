@@ -179,6 +179,11 @@ def create_app(
     def element_spec(key: str) -> ElementSpec:
         elements = player.describe().elements
         if (element := elements.get(key)) is None:
+            if key in player.element_keys():
+                raise UnknownNameError(
+                    f"{key!r} is not exposed",
+                    hint=f'expose it: POST /api/commands/expose {{"element": "{key}"}}',
+                )
             raise UnknownNameError(f"Unknown element {key!r}", hint=did_you_mean(key, elements))
         return element
 

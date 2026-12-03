@@ -57,6 +57,14 @@ def test_inspect_expose_all(capsys: pytest.CaptureFixture[str]) -> None:
     assert re.search(r"^fakesink\d+ \(fakesink\)", capsys.readouterr().out, re.MULTILINE)
 
 
+def test_inspect_expose_names(capsys: pytest.CaptureFixture[str]) -> None:
+    target = "fakesrc ! fakesink name=fakesink77"  # a name like GStreamer's: not exposed
+    assert main(["inspect", target]) == 0
+    assert "(fakesink)" not in capsys.readouterr().out
+    assert main(["inspect", target, "--expose", "later", "--expose", "fakesink77"]) == 0
+    assert re.search(r"^fakesink77 \(fakesink\)", capsys.readouterr().out, re.MULTILINE)
+
+
 def test_inspect_player_class(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["inspect", "tests.players:Demo"]) == 0
     out = capsys.readouterr().out

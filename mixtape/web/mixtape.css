@@ -90,7 +90,10 @@ button, input, select { font: inherit; color: inherit; }
 .gn.folded:not(.exposed):hover { border-style: solid; border-color: var(--faint); color: var(--fg); }
 .gmore { font: 11px var(--mono); color: var(--faint); padding-right: 8px; }
 .gn.hidden:hover, .gn.hidden:focus-within { border-style: solid; border-color: var(--faint); color: var(--fg); }
-.gx { font: 11px var(--sans); color: var(--accent); padding-right: 8px; display: none; }
+.gx {
+  position: absolute; top: -8px; right: 8px; padding: 0 4px; border-radius: 3px; display: none;
+  font: 500 10.5px/15px var(--sans); color: var(--accent); background: var(--bg);
+}
 .gn.hidden:hover .gx, .gn.hidden:focus-within .gx { display: inline; }
 .gbh button.gname.hidden { color: var(--muted); text-decoration-style: dashed; }
 .gfold {

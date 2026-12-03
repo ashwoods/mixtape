@@ -76,6 +76,10 @@ class NodeSpec(_Spec):
     bin: bool = False
     exposed: bool = False
     """Whether the model has it among its elements"""
+    edits: list[str] = Field(default_factory=list)
+    """The commands that change the topology that its pads and links allow on it:
+    `insert` after it, `remove` and `replace` it, `branch` it, `prune` it. While the pipeline
+    is paused they are refused all the same, as `unavailable` says"""
 
 
 class LinkSpec(_Spec):

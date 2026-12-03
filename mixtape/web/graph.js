@@ -31,13 +31,24 @@ const graph = {
   reveal: null,    // (key) → show an exposed element's properties; null: nodes are no links
   measures: null,  // what perf measured, on the nodes and in the link tooltip (perf.js), or null
   rendered: null,  // () → after each render
+  edit: null,      // (command, target, control) → change the pipeline live from a node's tag or a link's +
+                   //   (target: {key} or, for insert, {key: the link's source, after, link}); null: read-only
+  why: null,       // (command) → why it cannot run now, or null; with edit
+};
+
+// what the edit controls say and do, in the order of a node's tags
+const EDITS = {
+  replace: { tag: "Replace", desc: (k) => `Put another element in the place of ${k}` },
+  remove: { tag: "Remove", desc: (k) => `Take ${k} out and link its neighbours` },
+  prune: { tag: "Prune", desc: (k) => `Take this branch off its tee: ${k} and what follows it` },
+  branch: { tag: "+ Branch", desc: (k) => `Add a branch to ${k}: a chain that ends in a sink` },
 };
 const GL = { h: 34, gapX: 36, gapY: 10, pad: 10, head: 26, measured: 6 };
 
 let measureCtx = null;
-function textWidth(text, font) {
+function textWidth(text, font, family = "--mono") {
   measureCtx = measureCtx || document.createElement("canvas").getContext("2d");
-  measureCtx.font = `${font} ${getComputedStyle(document.documentElement).getPropertyValue("--mono")}`;
+  measureCtx.font = `${font} ${getComputedStyle(document.documentElement).getPropertyValue(family)}`;
   return Math.ceil(measureCtx.measureText(text).width);
 }
 
@@ -251,6 +262,7 @@ function renderGraph() {
   place(root, 0, 0, 0);
   for (const e of edges.values()) lines.append(graphEdge(e, rects.get(e.s), rects.get(e.t)));
   canvas.append(...frames, lines, ...blocks);
+  box.classList.toggle("editable", !!graph.edit);
   box.replaceChildren(canvas);
   graphEdges();
   if (graph.measures) graph.measures.update();
@@ -262,10 +274,14 @@ function renderGraph() {
   allBtn.hidden = !foldable.some((k) => !inside.get(k)[1]);
   allBtn.setAttribute("aria-pressed", String(foldable.every(isOpen)));
   const clickable = !!graph.reveal && (!!pipe || !!graph.expose || Object.values(nodes).some((n) => n.exposed));
-  const capsHint = g.links.length ? `hover a link for its caps${graph.measures ? " and flow" : ""}` : "";
-  sec.querySelector(".ghint").textContent = clickable
+  const insertable = !!graph.edit && Object.values(nodes).some((n) => (n.edits || []).includes("insert"));
+  const capsHint = g.links.length
+    ? `hover a link for its caps${graph.measures ? " and flow" : ""}${insertable ? ", or + to insert" : ""}` : "";
+  graph.hint = clickable
     ? `Click an element for its properties${capsHint && ` · ${capsHint}`}`
     : capsHint.replace("h", "H");
+  sec.querySelector(".ghint").textContent = graph.hint;
+  updateEdits();
   if (graph.rendered) graph.rendered();
 
   function binFrame(b, x, y, depth) {
@@ -291,19 +307,39 @@ function renderGraph() {
     const unfold = () => { graph.open.set(b.key, true); renderGraph(); };
     const more = b.count ? h("span", { class: "gmore", text: `+${b.count}` }) : null;
     const title = `${b.key} · ${n.factory}${b.count ? ` · ${b.count} elements inside` : ""}`;
+    // the edits the element allows, as tags on its border with Expose, shown on hover
+    const edits = graph.edit ? Object.keys(EDITS).filter((c) => (n.edits || []).includes(c)) : [];
+    const exposeTag = !n.exposed && !b.count && !!graph.expose;
+    const tag = (text, attrs) => h("button", { class: "gx", type: "button", text, ...attrs });
+    const tags = exposeTag || edits.length ? h("span", { class: "gtags" },
+      exposeTag ? tag("Expose", { tabindex: "-1", title: "Expose it for its properties", onclick: () => graph.expose(b.key) }) : null,
+      edits.map((c) => tag(EDITS[c].tag, { "data-edit": c, "data-desc": EDITS[c].desc(b.key), onclick: (ev) => {
+        ev.stopPropagation();
+        hideTip();
+        graph.edit(c, { key: b.key }, ev.currentTarget);
+      } }))) : null;
+    if (tags) {
+      // right on the border as Expose is; wider than the node, centred on it, within the canvas
+      const tw = [...(exposeTag ? ["Expose"] : []), ...edits.map((c) => EDITS[c].tag)]
+        .reduce((s, t) => s + textWidth(t, "500 10.5px", "--sans") + 10, -2);
+      const fits = tw <= b.w - 16;
+      const left = fits ? b.w - 8 - tw : Math.min(Math.max((b.w - tw) / 2, -x), root.w - x - tw);
+      tags.style.left = `${Math.round(left)}px`;
+      tags.classList.toggle("over", !fits);
+    }
     let node;
     if (n.exposed && graph.reveal) {
       const go = h("button", { class: "ggo", title: `${title}\nGo to its properties`, onclick: () => graph.reveal(b.key) }, label, more);
       node = h("div", { class: "gn exposed" + (b.count ? " folded" : ""), "data-key": b.key, style },
-        b.count ? h("button", { class: "gfold", "aria-expanded": "false", "aria-label": `Unfold ${n.name}`, title: `Unfold ${n.name}`, onclick: unfold }) : null, go);
+        b.count ? h("button", { class: "gfold", "aria-expanded": "false", "aria-label": `Unfold ${n.name}`, title: `Unfold ${n.name}`, onclick: unfold }) : null, go, tags);
     } else if (b.count) {
       node = h("div", { class: "gn folded", "data-key": b.key, style },
         h("button", { class: "ggo", "aria-expanded": "false", title: `${title}\nUnfold`, onclick: unfold },
-          h("span", { class: "gfold", "aria-hidden": "true" }), label, more));
+          h("span", { class: "gfold", "aria-hidden": "true" }), label, more), tags);
     } else if (graph.expose) {
       node = h("div", { class: "gn hidden", "data-key": b.key, style },
         h("button", { class: "ggo", title: `${title}\nNot exposed: expose it for its properties`, onclick: () => graph.expose(b.key) },
-          label, h("span", { class: "gx", text: "Expose" })));
+          label), tags);
     } else {
       node = h("div", { class: "gn" + (n.exposed ? " exposed" : ""), "data-key": b.key, title, style }, label);
     }
@@ -319,11 +355,31 @@ function graphEdge(e, a, z) {
   const group = document.createElementNS(SVG_NS, "g");
   const negotiated = e.links.every((l) => l.caps);
   group.setAttribute("class", "gedge" + (negotiated ? "" : " pending"));
+  const svgEl = (tag, attrs) => {
+    const el = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+    return el;
+  };
   for (const [cls, attrs] of [["hit", { d }], ["ln", { d }], ["ah", { d: `M${x2 - 6} ${y2 - 3.5}L${x2} ${y2}L${x2 - 6} ${y2 + 3.5}z` }]]) {
-    const p = document.createElementNS(SVG_NS, "path");
-    p.setAttribute("class", cls);
-    for (const [k, v] of Object.entries(attrs)) p.setAttribute(k, v);
-    group.append(p);
+    group.append(svgEl("path", { class: cls, ...attrs }));
+  }
+  // a + halfway along a link whose source allows an insert after it, shown on hover
+  const l = e.links[0], from = graph.data.nodes[l.source];
+  if (graph.edit && e.links.length === 1 && e.s === l.source && from && (from.edits || []).includes("insert")) {
+    const after = l.source_pad === "src" ? l.source : `${l.source}:${l.source_pad}`;
+    const cx = (x1 + x2 - 5) / 2, cy = (y1 + y2) / 2;
+    const plus = svgEl("g", { class: "gplus", tabindex: "0", role: "button", "data-edit": "insert",
+      "data-desc": `Insert an element between ${l.source} and ${l.sink}`, "aria-label": `Insert after ${after}` });
+    plus.append(svgEl("title", {}), svgEl("circle", { cx, cy, r: 8 }), svgEl("path", { d: `M${cx - 3.5} ${cy}h7M${cx} ${cy - 3.5}v7` }));
+    const go = (ev) => {
+      ev.stopPropagation();
+      ev.preventDefault();
+      hideTip();
+      if (!plus.classList.contains("off")) graph.edit("insert", { key: l.source, after, link: l }, plus);
+    };
+    plus.addEventListener("click", go);
+    plus.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") go(ev); });
+    group.append(plus);
   }
   group.addEventListener("pointerenter", (ev) => { if (!graph.pinned) showTip(e, ev); });
   group.addEventListener("pointermove", (ev) => { if (!graph.pinned) moveTip(ev); });
@@ -379,6 +435,26 @@ function hideTip() {
   if (graph.pinned) graph.pinned.classList.remove("on");
   graph.pinned = null;
   graph.tip = null;
+}
+
+/** Disable the edit controls that cannot run now, with the reason in their title, in place; the
+ * hint says the reason that holds for all of them (paused). */
+function updateEdits() {
+  const box = document.getElementById("graph");
+  if (!box || !graph.edit) return;
+  const why = (c) => (graph.why ? graph.why(c) : null);
+  for (const c of box.querySelectorAll("[data-edit]")) {
+    const no = why(c.dataset.edit), title = no || c.dataset.desc;
+    if (c.tagName === "BUTTON") { c.disabled = !!no; c.title = title; continue; }
+    c.classList.toggle("off", !!no);
+    c.setAttribute("aria-disabled", String(!!no));
+    c.querySelector("title").textContent = title;
+  }
+  const hint = box.closest(".graph-sec").querySelector(".ghint");
+  const held = box.querySelector("[data-edit]") ? why("insert") : null;
+  hint.textContent = held || graph.hint || "";
+  hint.title = held || "";
+  hint.classList.toggle("held", !!held);
 }
 
 /** Fade the edges the graph scrolls past, so a wide one shows there is more. */

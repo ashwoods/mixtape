@@ -537,6 +537,10 @@ class Player:
         self.setup()
         await self._editor.prune(element)
 
+    def _edits(self, key: str, keys: dict[str, Gst.Element]) -> list[str]:
+        """The topology commands that can take the element of `key`, for the graph."""
+        return self._editor.edits(key, keys)
+
     @property
     def history(self) -> HistorySpec:
         """A snapshot of the changes made to the player, oldest first, as plain data: the

@@ -55,6 +55,9 @@ button, input, select { font: inherit; color: inherit; }
   -webkit-mask-image: linear-gradient(to right, transparent, #000 48px, #000 calc(100% - 48px), transparent);
   mask-image: linear-gradient(to right, transparent, #000 48px, #000 calc(100% - 48px), transparent);
 }
+/* room for the tags above the top row */
+.graph.editable { padding-top: 20px; }
+.graph-sec:has(.graph.editable) .graph-h { margin-bottom: 0; }
 .gcanvas { position: relative; }
 .gedges { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
 .gedge { cursor: pointer; }
@@ -90,11 +93,34 @@ button, input, select { font: inherit; color: inherit; }
 .gn.folded:not(.exposed):hover { border-style: solid; border-color: var(--faint); color: var(--fg); }
 .gmore { font: 11px var(--mono); color: var(--faint); padding-right: 8px; }
 .gn.hidden:hover, .gn.hidden:focus-within { border-style: solid; border-color: var(--faint); color: var(--fg); }
+/* tags on a node's top border, on hover: Expose, and the live edits the page allows (graph.edit) */
+.gtags { position: absolute; top: -8px; z-index: 2; display: none; gap: 1px; padding: 0 1px; border-radius: 3px; background: var(--bg); }
+.gn:hover .gtags, .gn:focus-within .gtags, .gn.gbusy .gtags { display: flex; }
+/* wider than the node: a small toolbar over what is beside it */
+.gtags.over { top: -19px; padding: 1px 2px; border: 1px solid var(--line2); border-radius: 5px; box-shadow: 0 2px 8px rgb(0 0 0 / .1); }
 .gx {
-  position: absolute; top: -8px; right: 8px; padding: 0 4px; border-radius: 3px; display: none;
+  padding: 0 4px; border: 0; border-radius: 3px; cursor: pointer; white-space: nowrap;
   font: 500 10.5px/15px var(--sans); color: var(--accent); background: var(--bg);
 }
-.gn.hidden:hover .gx, .gn.hidden:focus-within .gx { display: inline; }
+button.gx:hover:not(:disabled) { background: var(--accent); color: var(--on-accent); }
+button.gx:disabled { color: var(--faint); cursor: not-allowed; }
+button.gx.busy { color: var(--muted); cursor: progress; }
+.gn.gbusy { border-style: solid; border-color: var(--accent); animation: pulse 1s ease-in-out infinite; }
+.gn.gflash { animation: gflash 1.6s ease-out; }
+@keyframes gflash { 0%, 35% { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-weak); } }
+/* the + halfway along a link, to insert there */
+.gplus { opacity: 0; transition: opacity .12s; cursor: pointer; pointer-events: all; outline: none; }
+.gedge:hover .gplus, .gplus:focus-visible { opacity: 1; }
+.gplus circle { fill: var(--bg); stroke: var(--accent); stroke-width: 1.25; }
+.gplus path { stroke: var(--accent); stroke-width: 1.5; stroke-linecap: round; }
+.gplus:hover circle, .gplus:focus-visible circle { fill: var(--accent); }
+.gplus:hover path, .gplus:focus-visible path { stroke: var(--on-accent); }
+.gplus:focus-visible circle { stroke-width: 2; }
+.gplus.off { cursor: not-allowed; }
+.gplus.off circle, .gplus.off:hover circle { fill: var(--bg); stroke: var(--line2); }
+.gplus.off path, .gplus.off:hover path { stroke: var(--faint); }
+.ghint.held { color: var(--muted); }
+@media (hover: none) { .gplus { opacity: .8; } }  /* no hover to find them by on touch screens */
 .gbh button.gname.hidden { color: var(--muted); text-decoration-style: dashed; }
 .gfold {
   flex: none; width: 18px; height: 18px; margin: 0 -4px 0 4px; padding: 0; border: 0; border-radius: 4px;

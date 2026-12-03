@@ -9,6 +9,15 @@ SAMPLES: list[Sample] = [
     prints(PAGE, "tee", "examples/live_tee.py"),
     prints(PAGE, "refused", "examples/live_refused.py"),
     prints(PAGE, "history", "examples/live_history.py"),
-    run(PAGE, "cli", "mixtape call 8047 insert", exact=True),
+    run(PAGE, "cli", "mixtape call 8047 undo; echo", exact=True),
     run(PAGE, "http", "127.0.0.1:8047/api/commands/insert", exact=True),
+    prints(PAGE, "persist", "examples/live_persist.py"),
+    run(PAGE, "persist-cli", "mixtape run --http 8047 --edits", exact=True),
+    # the error names the file, which is in a temporary folder when the sample runs
+    run(
+        PAGE,
+        "persist-refused",
+        'mixtape run --edits /tmp/edits.json "audiotestsrc num-buffers=3',
+        expect=("has the changes of another pipeline", "exit status 2"),
+    ),
 ]

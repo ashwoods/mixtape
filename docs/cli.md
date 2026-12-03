@@ -11,6 +11,8 @@ the same commands, properties and control page that a [`Player`](library.md) you
 - `--set` sets properties before playing, `--http` adds the [control page](http.md),
   `--assistant` adds [a chat](#the-assistant-option) to it, and `--feature` adds
   [features](#features) such as tracers,
+- `--edits` [keeps the changes](#the-edits-option) you make while it runs, to make them again
+  after a crash,
 - `--timeout` stops a run after a time, and `--json` and `--events jsonl` give a program
   [output it can read](#script-it-json).
 
@@ -433,6 +435,15 @@ $ mixtape run --help | grep -A4 -e '--assistant'
                                in the environment; loopback only
 ```
 
+## Keep the changes: `--edits` { #the-edits-option }
+
+`--edits FILE` keeps the changes you make while the pipeline runs (property sets, `insert`,
+`remove`, `replace`, `branch`, `prune`) in `FILE`, and makes them again from it on the next
+start, as after a crash. `FILE` is for one pipeline description: another one is refused with
+`edits_error` and exit status 2. [Keep the changes across restarts](live-changes.md#persist) has
+an example, what the file keeps and what does not come back, and the systemd and launchd files
+that restart `mixtape run` after a crash.
+
 ## Script it: JSON { #script-it-json }
 
 A person reads `error: ` lines and notices. A script or an agent reads JSON. Two options of
@@ -825,6 +836,7 @@ Every error has a `code`, a stable name that a program matches on. It is the `co
 | `listen_failed` | | `--http` cannot listen for another reason |
 | `assistant_not_loopback` | | `--assistant` on an address that is not [loopback](assistant.md#loopback), or with `--allow-host` |
 | `assistant_model` | | the model that `--assistant` names cannot be made: [an unknown provider, or its API key missing](assistant.md#models) |
+| `edits_error` | | the file of `--edits` is for [another pipeline](live-changes.md#persist-refused), cannot be read, or another player keeps it |
 | `connection_failed` | | a [client command](#client) cannot reach the player, or its connection broke |
 | `bad_response` | | the server of a client command does not answer as mixtape does |
 | `timeout` | | the server of a client command did not answer within 30 s (and a command's `timeout` argument): it may still be doing it, and the `hint` of `get`, `set` and `call` says to read its values with `mixtape get` |
@@ -838,7 +850,7 @@ nobody has to authenticate to.
 |--------|---------------|-------------------|------------------------|
 | 0 | EOS, or after a first Ctrl-C | the model was printed | nothing got slower |
 | 1 | a pipeline error, `--http` cannot listen, or [PyGObject or GStreamer is missing](troubleshooting.md#mixtape-needs-pygobject) | [PyGObject or GStreamer is missing](troubleshooting.md#mixtape-needs-pygobject) | a regression |
-| 2 | bad usage, or a target or feature that cannot be loaded | bad usage, or a target that cannot be loaded | a folder that cannot be compared, or bad usage |
+| 2 | bad usage, a target or feature that cannot be loaded, or a file of `--edits` that is refused | bad usage, or a target that cannot be loaded | a folder that cannot be compared, or bad usage |
 | 124 | [`--timeout`](#timeout) stopped it | | |
 | 130 | a second Ctrl-C | Ctrl-C | Ctrl-C |
 

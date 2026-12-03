@@ -99,7 +99,7 @@ was.
 ## What is refused { #refused }
 
 A change is checked before anything changes, and a change that fails leaves the pipeline and its
-history as they were:
+history as they were, except a drain that does not end (see [how](#how)):
 
 ```python
 --8<-- "examples/live_refused.py:refused"
@@ -114,7 +114,8 @@ These are refused:
 - a name that the pipeline has already (a `replace` may reuse the name of the element it
   replaces), an element that does not have one input and one output, an element that a
   [`prop`](library.md#subclass-player) aliases, an `after` that has several src pads, a chain
-  that cannot link to the elements next to it, and a `prune` of an element that is not on a tee: a [`CommandError`](reference.md#mixtape.exceptions.CommandError), or 409;
+  that cannot link to the elements next to it, and a `prune` of an element that is not on a
+  tee: a [`CommandError`](reference.md#mixtape.exceptions.CommandError), or 409;
 - **any change while the pipeline is paused**, and any change while another is under way
   ("Another change is under way"): a `CommandError` too.
 
@@ -270,5 +271,5 @@ The [assistant](assistant.md) can run these commands. It asks first: every comma
 `undo` and `redo` are among them. What it changes is recorded with the origin `assistant`, and
 its Undo button is `Player.revert("assistant")`: it undoes the assistant's changes and leaves
 yours, and the `undone` message lists each as `{"label"[, "error"]}`. When you have changed the
-same element since, its Undo keeps that change of the assistant and reports it as kept. You can also undo them one
-by one with `undo`, as any other change, whoever made them.
+same element since, its Undo keeps that change of the assistant and reports it as kept. You can
+also undo them one by one with `undo`, as any other change, whoever made them.

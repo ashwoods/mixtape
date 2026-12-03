@@ -59,6 +59,16 @@ def _named(change: ChangeSpec) -> set[str]:
     return _elements(change) | {p.element for p in pads if p.element is not None}
 
 
+def _builds_on(later: ChangeSpec, change: ChangeSpec) -> bool:
+    """Whether `later` changes what `change` did: it sets the same path, or names an element
+    that `change` set a property of, put in or took out."""
+    if isinstance(change, SetChangeSpec):
+        if isinstance(later, SetChangeSpec) and later.path == change.path:
+            return True
+        return bool(_named(change) & _named(later))
+    return bool(_elements(change) & _named(later))
+
+
 class History:
     """The changes of a player, oldest first: `changes[:position]` are applied, the rest were
     undone and can be redone. Every change of it publishes a `HistoryChanged`."""
@@ -192,8 +202,7 @@ class History:
                 now = self._changes[: self._position]  # with what was recorded meanwhile
                 at = next((i for i, c in enumerate(now) if c is change), len(now))
                 later = now[at + 1 :]
-                elements = _elements(change)
-                if any(c.origin != who and elements & _named(c) for c in later):
+                if any(c.origin != who and _builds_on(c, change) for c in later):
                     entry["error"] = KEPT
                 else:
                     try:

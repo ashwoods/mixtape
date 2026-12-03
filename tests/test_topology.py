@@ -500,15 +500,19 @@ async def test_revert_keeps_a_change_someone_else_built_on(Gst: Any) -> None:
         try:
             await bounded(player.insert("videoflip name=flip", after="f"))
             await player.set("src.pattern", "ball")
+            await player.set("flip.method", "vertical-flip")
         finally:
             origin.reset(token)
         await player.set("flip.method", "clockwise")
         assert await bounded(player.revert("assistant")) == [
+            {"label": "set flip.method", "error": KEPT},
             {"label": "set src.pattern"},
             {"label": "insert flip after f", "error": KEPT},
         ]
-        assert labels(player) == ["insert flip after f", "set flip.method"]
+        assert labels(player) == ["insert flip after f", "set flip.method", "set flip.method"]
         assert player.get("flip.method") == "clockwise" and player.get("src.pattern") == "smpte"
+        assert await bounded(player.undo()) == "set flip.method"
+        assert player.get("flip.method") == "vertical-flip"
         assert await bounded(player.undo()) == "set flip.method"
         assert await bounded(player.undo()) == "insert flip after f"
         assert player.pipeline.get_by_name("flip") is None

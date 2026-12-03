@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `play()` at the EOS plays the stream again from the start, through READY, as `play_until_eos()`
   did; it was a no-op. Every source starts again, live ones too, and a `filesink` opens its file
   again and writes it from the start.
+- `ended` is a built-in property now: a player's own property or alias named `ended`, or an
+  attribute `ended` set on a `Player` subclass, clashes with it.
 
 ### Added
 - `ended`, a built-in read-only property (`bool`, `Player.ended`): whether the stream reached

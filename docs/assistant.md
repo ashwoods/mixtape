@@ -76,8 +76,8 @@ a client on this machine would: `GET /api/elements/KEY`, `GET /api/graph`, `GET 
 [error bodies](http.md#errors), with their `code` and `hint`, come back to the model, so it can
 correct a name that is wrong. A result is cut at 16,000 characters, with a note that says so.
 
-With every request to the model it is given an overview of the pipeline: its state, and "ended" when the stream reached its EOS, whether
-`perf` is on, the commands that can run now, and each exposed element with its writable
+With every request to the model it is given an overview of the pipeline: its state (with "ended" when the stream reached its EOS),
+whether `perf` is on, the commands that can run now, and each exposed element with its writable
 properties, cut at 6,000 characters. After them it lists the elements that are not exposed, as
 `Not exposed (POST /api/commands/expose): a, b`, and its instructions tell it to expose one,
 such as the `sink` of an `autovideosink`, before it reads or tunes it. Exposing changes nothing in

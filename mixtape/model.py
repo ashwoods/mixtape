@@ -633,18 +633,28 @@ def _signal_type(gtype: Any, *, result: bool) -> Any:
     return None
 
 
+NOT_COMMANDS = {("GstMixtapeSink", "connect")}
+"""Action signals that are no commands: `mixtapesink`'s `connect` returns a socket for its
+caller to read and close, which a command would leave open with an encoder running for it."""
+
+
 def action_signals(obj: Any) -> dict[str, tuple[Command, Callable[..., Any]]]:
     """The action signals of `obj` as commands, by signal name, each with the call that emits
     it and returns its result as `to_json` makes it: those whose parameters (booleans,
-    numbers, strings, enums, caps and structures) and result the model supports. GObject
-    keeps no names of the parameters: they are `arg1`, `arg2`... in order."""
+    numbers, strings, enums, caps and structures) and result the model supports, but
+    `NOT_COMMANDS`. GObject keeps no names of the parameters: they are `arg1`, `arg2`... in
+    order."""
     found: dict[str, tuple[Command, Callable[..., Any]]] = {}
     gtype = obj.__gtype__
     while gtype is not None and gtype != GObject.TYPE_OBJECT:
         for signal_id in GObject.signal_list_ids(gtype):
             query = GObject.signal_query(signal_id)
             name = query.signal_name
-            if not query.signal_flags & GObject.SignalFlags.ACTION or name in found:
+            if (
+                not query.signal_flags & GObject.SignalFlags.ACTION
+                or name in found
+                or (gtype.name, name) in NOT_COMMANDS
+            ):
                 continue
             params = [_signal_type(t, result=False) for t in query.param_types]
             result = None

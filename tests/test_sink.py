@@ -198,6 +198,12 @@ async def test_a_stream_checks_the_origin_as_the_events_do(Gst: Any, sink: None)
             await messages(ws, lambda m: len(m) >= 1)
 
 
+def test_connect_is_no_command(Gst: Any, sink: None) -> None:
+    """Its socket would stay open, with an encoder running for it: the page offered it."""
+    commands = Player.from_description("videotestsrc ! mixtapesink name=s").describe().commands
+    assert not [name for name in commands if name.startswith("s.")]
+
+
 @pytest.mark.asyncio
 async def test_a_viewer_that_leaves_is_dropped_by_the_element(Gst: Any, sink: None) -> None:
     async with watching(LIVE) as (player, url):

@@ -60,27 +60,35 @@ for serving many pipelines or authenticating clients on a network, or for a prod
 your system, not from PyPI, and so does the Python: a system Python of 3.12 or newer means
 Ubuntu 24.04 or newer, or Debian 13 or newer on Linux.
 
-```console
-$ brew install gstreamer    # macOS
-$ sudo apt install python3-gi python3-gst-1.0 python3-venv gstreamer1.0-tools \
-    gstreamer1.0-plugins-base gstreamer1.0-plugins-good    # Debian/Ubuntu
-```
+[uv] makes a venv from the Python that has the bindings, Homebrew's or the system's, and
+`--system-site-packages` lets the venv see them; the `http` extra adds the control page. A
+Python has the bindings when
+`python3 -c 'import gi; gi.require_version("Gst", "1.0"); from gi.repository import Gst; Gst.IteratorError'`
+succeeds. `uv tool install` and `uvx` cannot run mixtape: their venvs do not see the system's
+packages.
 
-Make a venv with [uv] from a Python that has the bindings: `python3 -c 'import gi; gi.require_version("Gst", "1.0"); from gi.repository import Gst; Gst.IteratorError'` must succeed
-(Homebrew's is `$(brew --prefix)/bin/python3`, Ubuntu's and Debian's is `/usr/bin/python3`).
-`--system-site-packages` lets the venv see them, and the `http` extra adds the control page.
-`uv tool install` and `uvx` cannot run mixtape: their venvs do not see the system's packages.
-
-### From PyPI
+### macOS
 
 ```console
-$ uv venv --system-site-packages --python "$(brew --prefix)/bin/python3"    # macOS
-$ uv venv --system-site-packages --python /usr/bin/python3    # Debian/Ubuntu
+$ brew install gstreamer
+$ uv venv --system-site-packages --python "$(brew --prefix)/bin/python3"
 $ . .venv/bin/activate
 $ uv pip install 'mixtape[http]'
 ```
 
-With pip instead, from the Python that has the bindings:
+### Debian and Ubuntu
+
+```console
+$ sudo apt install python3-gi python3-gst-1.0 python3-venv gstreamer1.0-tools \
+    gstreamer1.0-plugins-base gstreamer1.0-plugins-good
+$ uv venv --system-site-packages --python /usr/bin/python3
+$ . .venv/bin/activate
+$ uv pip install 'mixtape[http]'
+```
+
+### With pip
+
+Install the system packages as above, then make the venv from the Python that has the bindings:
 
 ```console
 $ python3 -m venv --system-site-packages .venv && . .venv/bin/activate && pip install 'mixtape[http]'
@@ -96,9 +104,11 @@ run them:
 ```console
 $ git clone https://github.com/ashwoods/mixtape
 $ cd mixtape
-$ uv venv --system-site-packages --python "$(brew --prefix)/bin/python3"    # macOS
-$ uv venv --system-site-packages --python /usr/bin/python3    # Debian/Ubuntu
-$ . .venv/bin/activate
+```
+
+Then make the venv as above, and install the checkout instead of the release:
+
+```console
 $ uv pip install -e '.[http]'
 ```
 

@@ -5,10 +5,11 @@ from tests.doc_samples import RUST_TRACERS, Sample, not_run, output, run
 PAGE = "README.md"
 
 SAMPLES: list[Sample] = [
-    not_run(PAGE, "install", "^brew install gstreamer    # macOS", "installs system packages"),
-    not_run(PAGE, "uv", "^uv venv", "creates a venv and installs packages; the tests run in one"),
+    not_run(PAGE, "brew", "^brew install gstreamer", "installs system packages"),
+    not_run(PAGE, "apt", "^sudo apt install python3-gi", "installs system packages"),
     not_run(PAGE, "pip", "^python3 -m venv", "creates a venv and installs packages"),
-    not_run(PAGE, "clone", "git clone", "clones the repository the tests run in, and installs it"),
+    not_run(PAGE, "clone", "git clone", "clones the repository the tests run in"),
+    not_run(PAGE, "editable", "^uv pip install -e", "installs the checkout the tests run in"),
     run(PAGE, "first-run", 'mixtape run "videotestsrc num-buffers=60', exact=True),
     not_run(PAGE, "http-perf", "mixtape run --http 8047 --feature perf", "opens a video window"),
     output(

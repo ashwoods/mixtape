@@ -266,7 +266,8 @@ class Watcher:
                 peers.append(peer)
             return
         for peer in peers:  # a peer gone from the pipeline fails the link
-            if not peer.is_linked() and pad.link(peer) == Gst.PadLinkReturn.OK:
+            ok = Gst.PadLinkReturn.OK  # link_full: Pad.link raises
+            if not peer.is_linked() and pad.link_full(peer, Gst.PadLinkCheck.DEFAULT) == ok:
                 return
 
     def repeer(self, old: Gst.Pad, new: Gst.Pad) -> None:

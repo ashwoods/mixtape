@@ -48,8 +48,6 @@ logger = logging.getLogger("mixtape.player")  # the player's: the CLI filters on
 PAUSED = "Change the pipeline while it plays or is stopped, not while it is paused"
 BUSY = "Another change is under way"
 
-_OK = Gst.PadLinkReturn.OK
-
 
 class _Link(NamedTuple):
     """An element of a chain, with the pad the data comes in by and the one it leaves by:
@@ -110,6 +108,72 @@ def _pad(element: Gst.Element, name: str) -> Gst.Pad:
     if pad is None:
         raise CommandError(f"{element.get_name()} has no pad {name!r}")
     return pad
+
+
+def _owner(pad: Gst.Pad) -> str:
+    """The name of the element of `pad`, or of the bin of the ghost pad it is the inside of."""
+    parent = pad.get_parent()
+    if isinstance(parent, Gst.GhostPad):
+        parent = parent.get_parent()
+    return parent.get_name() if parent is not None else pad.get_name()
+
+
+def _join(src: Gst.Pad | None, sink: Gst.Pad) -> None:
+    """Link the pads, or raise `CommandError`. `Pad.link` raises a bare `Gst.LinkError`."""
+    if src is None:
+        raise CommandError(f"{_owner(sink)} has nothing to link to")
+    ret = src.link_full(sink, Gst.PadLinkCheck.DEFAULT)
+    if ret != Gst.PadLinkReturn.OK:
+        raise CommandError(f"{_owner(src)} did not link to {_owner(sink)}: {ret.value_nick}")
+
+
+def _linkable(src: Gst.Pad, sink: Gst.Pad, name: str | None = None) -> None:
+    """Refuse pads with no caps in common, `src` by `name` if given, before anything changes:
+    a link that fails in a probe leaves the stream as it was, but a drain spent."""
+    if not src.query_caps(None).can_intersect(sink.query_caps(None)):
+        raise CommandError(
+            f"{name or _owner(src)} cannot link to {_owner(sink)}: they have no caps in common"
+        )
+
+
+def _check_links(upstream: Gst.Pad, chain: list[_Link], downstream: Gst.Pad) -> None:
+    """Refuse a chain, or none, that cannot link between `upstream` and `downstream`."""
+    if not chain:
+        _linkable(upstream, downstream)
+        return
+    _linkable(upstream, chain[0].sink)
+    last = chain[-1].src
+    assert last is not None  # one input and one output
+    _linkable(last, downstream)
+
+
+def _check_tee(tee: Gst.Element, chain: list[_Link]) -> None:
+    """Refuse a branch that cannot take what comes into `tee`."""
+    sink = tee.get_static_pad("sink")
+    feed = sink.get_peer() if sink is not None else None
+    if feed is not None:
+        _linkable(feed, chain[0].sink, tee.get_name())
+
+
+def _adopt(holder: Gst.Bin | None, chain: list[_Link], bin: Gst.Bin) -> None:
+    """Move the chain from its holder, or from no bin, into `bin`, linked as it was."""
+    pairs = [(a.src, b.sink) for a, b in pairwise(chain)]
+    for link in chain:
+        if holder is not None and link.element.get_parent() == holder:
+            holder.remove(link.element)
+        if link.element.get_parent() != bin:
+            bin.add(link.element)
+    for src, sink in pairs:
+        if src is not None and src.get_peer() != sink:
+            _join(src, sink)
+
+
+def _drop(chain: list[_Link]) -> None:
+    """Stop the elements of `chain` and take them out of their bin, if any."""
+    for link in chain:
+        link.element.set_state(Gst.State.NULL)
+        if (parent := link.element.get_parent()) is not None:
+            parent.remove(link.element)
 
 
 def _ref(pad: Gst.Pad) -> PadRef:
@@ -184,8 +248,7 @@ def _make(snapshots: list[ElementSnapshot]) -> tuple[Gst.Bin, list[_Link]]:
         sink = _pad(element, snapshot.sink_pad or "sink")
         chain.append(_Link(element, sink, src))
     for a, b in pairwise(chain):
-        if a.src is None or a.src.link(b.sink) != _OK:
-            raise CommandError(f"{a.element.get_name()} does not link to {b.element.get_name()}")
+        _join(a.src, b.sink)
     return holder, chain
 
 
@@ -224,31 +287,81 @@ def _parse(fragment: str, *, sink_ended: bool) -> tuple[Gst.Bin, list[_Link]]:
     return parsed, chain
 
 
-def _renegotiating(upstream: Gst.Pad, sink: Gst.Pad) -> None:
-    """Hold back what `upstream` sends in caps `sink` does not accept, until it sends caps that
+class _Hold:
+    """What `upstream` sends in caps `sink` does not accept, held back until it sends caps that
     `sink` does: linking asked the elements upstream for new ones. Pushed into `sink`, a queue
     or a tee upstream would fail the stream with not-negotiated.
 
     The sticky events after the caps (the segment) wait too, else `sink` gets them before its
-    caps; the pad sends them again after the new caps."""
-    caps = upstream.get_current_caps()
-    if caps is None or sink.query_accept_caps(caps):
-        return
-    caps_type = int(Gst.EventType.CAPS)
+    caps; the pad sends them again after the new caps. The hold ends once `upstream` links to
+    another pad."""
 
-    def held(pad: Gst.Pad, info: Gst.PadProbeInfo) -> Gst.PadProbeReturn:
-        if not info.type & Gst.PadProbeType.EVENT_DOWNSTREAM:
-            return Gst.PadProbeReturn.DROP  # a buffer in the old caps
-        event = info.get_event()
-        if event.type == Gst.EventType.CAPS and sink.query_accept_caps(event.parse_caps()):
-            return Gst.PadProbeReturn.REMOVE
-        sticky = Gst.EventType.get_flags(event.type) & Gst.EventTypeFlags.STICKY
-        if int(event.type) < caps_type or not sticky or event.type == Gst.EventType.EOS:
-            return Gst.PadProbeReturn.OK
-        return Gst.PadProbeReturn.DROP  # caps it does not take, or what goes with them
+    def __init__(
+        self,
+        player: "Player",
+        upstream: Gst.Pad,
+        sink: Gst.Pad,
+        caps: Gst.Caps,
+        future: "asyncio.Future[bool]",
+    ):
+        self._player = player
+        self.upstream = upstream
+        self.caps = caps
+        self._sink = sink
+        self._lock = threading.Lock()
+        self._probe: int | None = None
+        self._future: asyncio.Future[bool] = future
+        data = Gst.PadProbeType.BUFFER | Gst.PadProbeType.BUFFER_LIST
+        with self._lock:  # before the first callback reads the probe
+            self._probe = upstream.add_probe(data | Gst.PadProbeType.EVENT_DOWNSTREAM, self._held)
 
-    data = Gst.PadProbeType.BUFFER | Gst.PadProbeType.BUFFER_LIST
-    upstream.add_probe(data | Gst.PadProbeType.EVENT_DOWNSTREAM, held)
+    @classmethod
+    def of(
+        cls, player: "Player", upstream: Gst.Pad, sink: Gst.Pad, future: "asyncio.Future[bool]"
+    ) -> "_Hold | None":
+        """A hold when `sink` does not accept the caps `upstream` sends now, else None. On
+        any thread: `future`, of the loop, tells it the caps came."""
+        caps = upstream.get_current_caps()
+        if caps is None or sink.query_accept_caps(caps):
+            return None
+        return cls(player, upstream, sink, caps, future)
+
+    def _held(self, pad: Gst.Pad, info: Gst.PadProbeInfo) -> Gst.PadProbeReturn:
+        with self._lock:
+            if self._probe is None or pad.get_peer() != self._sink:
+                self._probe = None
+                return Gst.PadProbeReturn.REMOVE
+            if not info.type & Gst.PadProbeType.EVENT_DOWNSTREAM:
+                return Gst.PadProbeReturn.DROP  # a buffer in the old caps
+            event = info.get_event()
+            caps = event.parse_caps() if event.type == Gst.EventType.CAPS else None
+            if caps is not None and self._sink.query_accept_caps(caps):
+                self._probe = None
+                self._player._call_soon(self._resolve)
+                return Gst.PadProbeReturn.REMOVE
+            sticky = Gst.EventType.get_flags(event.type) & Gst.EventTypeFlags.STICKY
+            before = int(event.type) < int(Gst.EventType.CAPS)
+            if before or not sticky or event.type == Gst.EventType.EOS:
+                return Gst.PadProbeReturn.OK
+            return Gst.PadProbeReturn.DROP  # caps it does not take, or what goes with them
+
+    def _resolve(self) -> None:
+        if not self._future.done():
+            self._future.set_result(True)
+
+    def release(self) -> None:
+        """On any thread: let the data go again, as it comes."""
+        with self._lock:
+            if self._probe is not None:
+                self.upstream.remove_probe(self._probe)
+                self._probe = None
+
+    async def wait(self, timeout: float) -> bool:
+        """Whether upstream switched to caps `sink` accepts within `timeout` seconds."""
+        try:
+            return await asyncio.wait_for(asyncio.shield(self._future), timeout)
+        except TimeoutError:
+            return False
 
 
 class _Handoff:
@@ -260,7 +373,8 @@ class _Handoff:
         self.lock = threading.RLock()  # a callback may run inside another, on one thread
         self.done = False  # switched, failed, or given up
         self.started = False  # the EOS went into the elements
-        self.probes: dict[str, int] = {}
+        self.abandoned = False  # given up on: the EOS may come out still
+        self.probes: dict[str, tuple[Gst.Pad, int]] = {}
         self._future: asyncio.Future[str | None] = asyncio.get_running_loop().create_future()
 
     def finish(self, error: str | None) -> None:
@@ -271,6 +385,15 @@ class _Handoff:
     def _resolve(self, error: str | None) -> None:
         if not self._future.done():
             self._future.set_result(error)
+
+    def add(self, name: str, pad: Gst.Pad, kind: Gst.PadProbeType, callback: Any) -> None:
+        """Under `lock`: add the probe `name`."""
+        self.probes[name] = (pad, pad.add_probe(kind, callback))
+
+    def remove(self, name: str) -> None:
+        """Under `lock`: remove the probe `name`, if it is there."""
+        if (probe := self.probes.pop(name, None)) is not None:
+            probe[0].remove_probe(probe[1])
 
     async def wait(self, timeout: float) -> str | None:
         return await asyncio.wait_for(asyncio.shield(self._future), timeout)
@@ -312,7 +435,8 @@ class Editor:
             bin = upstream.get_parent_element().get_parent()
             downstream = upstream.get_peer()
             holder, chain = _parse(element, sink_ended=False)
-            self._check_new(bin, chain, upstream)
+            self._check_new(bin, chain, [])
+            _check_links(upstream, chain, downstream)
             change = InsertChangeSpec(
                 label=f"insert {_text(chain)} after {after}",
                 origin=origin.get(),
@@ -321,7 +445,7 @@ class Editor:
                 downstream=_ref(downstream),
                 elements=[_snapshot(link) for link in chain],
             )
-            await self._splice(bin, upstream, [], self._adopt(holder, chain, bin), downstream)
+            await self._splice(bin, upstream, [], holder, chain, downstream)
             self._player._history.add(change)
             return self._keys_of(chain)
 
@@ -330,6 +454,7 @@ class Editor:
             keys = self._player.element_keys()
             link, upstream, downstream = self._placed(element, keys)
             bin = link.element.get_parent()
+            _check_links(upstream, [], downstream)
             change = RemoveChangeSpec(
                 label=f"remove {element}",
                 origin=origin.get(),
@@ -338,7 +463,7 @@ class Editor:
                 downstream=_ref(downstream),
                 elements=[_snapshot(link)],
             )
-            await self._splice(bin, upstream, [link], [], downstream)
+            await self._splice(bin, upstream, [link], None, [], downstream)
             self._player._history.add(change)
 
     async def replace(self, element: str, by: str) -> list[str]:
@@ -347,7 +472,8 @@ class Editor:
             link, upstream, downstream = self._placed(element, keys)
             bin = link.element.get_parent()
             holder, chain = _parse(by, sink_ended=False)
-            self._check_new(bin, chain, upstream)
+            self._check_new(bin, chain, [link])
+            _check_links(upstream, chain, downstream)
             change = ReplaceChangeSpec(
                 label=f"replace {element} by {_text(chain)}",
                 origin=origin.get(),
@@ -357,8 +483,7 @@ class Editor:
                 elements=[_snapshot(link)],
                 by=[_snapshot(link) for link in chain],
             )
-            new = self._adopt(holder, chain, bin)
-            await self._splice(bin, upstream, [link], new, downstream)
+            await self._splice(bin, upstream, [link], holder, chain, downstream)
             self._player._history.add(change)
             return self._keys_of(chain)
 
@@ -371,8 +496,9 @@ class Editor:
                 raise CommandError(f"{tee} has no pads to request: it is not a tee")
             bin = found.get_parent()
             holder, chain = _parse(element, sink_ended=True)
-            self._check_new(bin, chain, None)
-            pad = await self._attach(found, template.name_template, self._adopt(holder, chain, bin))
+            self._check_new(bin, chain, [])
+            _check_tee(found, chain)
+            pad = await self._attach(found, template.name_template, holder, chain)
             self._player._history.add(
                 BranchChangeSpec(
                     label=f"branch {tee}: {_text(chain)}",
@@ -436,9 +562,9 @@ class Editor:
                     downstream = _find(bin, change.downstream)
                     old = self._existing(bin, upstream, taken, downstream)
                     holder, chain = _make(put)
-                    self._check_new(bin, chain, upstream)
-                    new = self._adopt(holder, chain, bin)
-                    await self._splice(bin, upstream, old, new, downstream)
+                    self._check_new(bin, chain, old)
+                    _check_links(upstream, chain, downstream)
+                    await self._splice(bin, upstream, old, holder, chain, downstream)
                 case BranchChangeSpec() | PruneChangeSpec():
                     if undo == isinstance(change, BranchChangeSpec):  # take the branch away
                         head = _child(bin, change.elements[0].name)
@@ -451,9 +577,9 @@ class Editor:
                     else:
                         tee = _child(bin, change.tee.element or "")
                         holder, chain = _make(change.elements)
-                        self._check_new(bin, chain, None)
-                        new = self._adopt(holder, chain, bin)
-                        await self._attach(tee, change.template, new, name=change.tee.pad)
+                        self._check_new(bin, chain, [])
+                        _check_tee(tee, chain)
+                        await self._attach(tee, change.template, holder, chain, change.tee.pad)
 
     # -- checks -- #
 
@@ -531,22 +657,16 @@ class Editor:
                     f"{link.element.get_name()} is the target of the property {name!r}"
                 )
 
-    def _check_new(self, bin: Gst.Bin, chain: list[_Link], upstream: Gst.Pad | None) -> None:
-        """Refuse a chain with a name the bin has, or that does not take the caps flowing
-        and cannot take any upstream could switch to: linking it asks upstream for new caps."""
+    def _check_new(self, bin: Gst.Bin, chain: list[_Link], taken: list[_Link]) -> None:
+        """Refuse a chain with a name the bin has, but for the elements `taken` out for it."""
         names = {e.get_name() for e in _retrying(bin.iterate_elements)}
+        names -= {link.element.get_name() for link in taken}
         for link in chain:
             if link.element.get_name() in names:
                 where = "The pipeline" if bin == self._player.pipeline else bin.get_name()
                 raise CommandError(
                     f"{where} has an element named {link.element.get_name()!r} already"
                 )
-        if not chain or upstream is None or (caps := upstream.get_current_caps()) is None:
-            return
-        sink = chain[0].sink
-        if not sink.query_accept_caps(caps):
-            if not upstream.query_caps(None).can_intersect(sink.query_caps(None)):
-                raise CommandError(f"{_text(chain)} does not accept {caps.to_string()}")
 
     def _existing(
         self,
@@ -562,7 +682,7 @@ class Editor:
         for snapshot in snapshots:
             element = _child(bin, snapshot.name)
             sink = element.get_static_pad(snapshot.sink_pad or "sink")
-            if sink is None or at.get_peer() != sink:
+            if factory_name(element) != snapshot.factory or sink is None or at.get_peer() != sink:
                 raise CommandError(f"{snapshot.name} is not where the change put it any more")
             src = element.get_static_pad(snapshot.src_pad) if snapshot.src_pad else None
             chain.append(_Link(element, sink, src))
@@ -573,19 +693,6 @@ class Editor:
         return chain
 
     # -- the changes -- #
-
-    def _adopt(self, holder: Gst.Bin, chain: list[_Link], bin: Gst.Bin) -> list[_Link]:
-        """Move the chain from its holder into `bin`, linked as it was."""
-        pairs = [(a.src, b.sink) for a, b in pairwise(chain)]
-        for link in chain:
-            holder.remove(link.element)
-        for link in chain:
-            bin.add(link.element)
-        for src, sink in pairs:
-            if src is None or src.link(sink) != _OK:
-                self._drop(bin, chain)
-                raise CommandError(f"{_text(chain)} does not link in {bin.get_name()}")
-        return chain
 
     def _direct(self) -> bool:
         """Whether no data flows, so pads can be linked at once."""
@@ -601,69 +708,152 @@ class Editor:
         bin: Gst.Bin,
         upstream: Gst.Pad,
         old: list[_Link],
+        holder: Gst.Bin | None,
         new: list[_Link],
         downstream: Gst.Pad,
     ) -> None:
-        """Put `new` between `upstream` and `downstream` instead of `old`, either empty."""
-        entry = old[0].sink if old else downstream
-        exit = old[-1].src if old else None
-
-        def relink() -> str | None:
-            """Link the pads, or restore the links and say why not: on any thread."""
-            upstream.unlink(entry)
-            if exit is not None:
-                exit.unlink(downstream)
-            target = new[0].sink if new else downstream
-            ret = upstream.link(target)
-            if ret == _OK and new:
-                last = new[-1].src
-                assert last is not None
-                if (ret := last.link(downstream)) != _OK:
-                    upstream.unlink(target)
-            if ret == _OK:
-                if new:
-                    _renegotiating(upstream, new[0].sink)
-                for link in reversed(new):
-                    link.element.sync_state_with_parent()
-                return None
-            upstream.link(entry)
-            if exit is not None:
-                exit.link(downstream)
-            return f"{_text(new) or 'the pads'} did not link: {ret.value_nick}"
-
+        """Put `new`, in `holder`, between `upstream` and `downstream` instead of `old`, either
+        empty. While data flows in caps `new` does not accept, wait for upstream to switch to
+        caps it does, and put `old` back when it does not."""
+        live = not self._direct()
+        holds: list[_Hold] = []
+        relink = self._relinker(bin, upstream, old, holder, new, downstream, holds, live)
         try:
-            if self._direct():
+            if not live:
                 error = relink()
             elif not old:
                 error = await self._when_idle(upstream, relink)
             else:
                 error = await self._drained(upstream, old, relink)
         except BaseException:
-            self._drop(bin, new)
+            _drop(new)
             raise
         if error is not None:
-            self._drop(bin, new)
+            _drop(new)
+            if live and old:
+                names = ", ".join(link.element.get_name() for link in old)
+                error += f": {names} drained and may no longer pass data"
             raise CommandError(error)
-        self._player._watch.repeer(entry, new[0].sink if new else downstream)
-        self._drop(bin, old)
+        timeout = self._player.edit_timeout
+        if holds and not await holds[0].wait(timeout):
+            await self._unsplice(bin, holds[0], old, new, downstream)
+            raise CommandError(
+                f"{_text(new) or _owner(downstream)} does not accept "
+                f"{holds[0].caps.to_string()} and {_owner(upstream)} did not switch "
+                f"within {timeout:g} s"
+            )
+        target = new[0].sink if new else downstream
+        self._player._watch.repeer(old[0].sink if old else downstream, target)
+        _drop(old)
+
+    def _relinker(
+        self,
+        bin: Gst.Bin,
+        upstream: Gst.Pad,
+        old: list[_Link],
+        holder: Gst.Bin | None,
+        new: list[_Link],
+        downstream: Gst.Pad,
+        holds: list[_Hold],
+        live: bool,
+    ) -> Callable[[], str | None]:
+        """What puts `new`, in `holder` or in no bin, in place of `old` in `bin`, on any thread,
+        or puts the elements and links back as they were and says why not. `old` leaves the
+        bin first, so `new` may take its names. While `live`, it holds back caps `new` does not
+        accept, the hold in `holds`."""
+        entry = old[0].sink if old else downstream
+        exit = old[-1].src if old else None
+        target = new[0].sink if new else downstream
+        accepted: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
+
+        def relink() -> str | None:
+            try:
+                upstream.unlink(entry)
+                if exit is not None:
+                    exit.unlink(downstream)
+                for link in old:
+                    bin.remove(link.element)
+                _adopt(holder, new, bin)
+                _join(upstream, target)
+                if new:
+                    _join(new[-1].src, downstream)
+                if live and (hold := _Hold.of(self._player, upstream, target, accepted)):
+                    holds.append(hold)
+                for link in reversed(new):
+                    link.element.sync_state_with_parent()
+                return None
+            except Exception as exc:  # here, in a probe: an unlinked stream would stop
+                why = str(exc) if isinstance(exc, CommandError) else f"{_text(new)}: {exc}"
+                try:
+                    for hold in holds:
+                        hold.release()
+                    restore()
+                except Exception as also:
+                    return f"{why}, and the links could not be put back: {also}"
+                return why
+
+        def restore() -> None:
+            for pad in (upstream, exit, new[-1].src if new else None):
+                if pad is not None and (peer := pad.get_peer()) is not None:
+                    pad.unlink(peer)
+            for link in new:
+                if link.element.get_parent() == bin:
+                    bin.remove(link.element)
+            _adopt(None, old, bin)
+            _join(upstream, entry)
+            if exit is not None:
+                _join(exit, downstream)
+
+        return relink
+
+    async def _unsplice(
+        self, bin: Gst.Bin, hold: _Hold, old: list[_Link], new: list[_Link], downstream: Gst.Pad
+    ) -> None:
+        """Take `new` out again, as upstream did not switch to caps it accepts, and put `old`
+        back, which took the caps upstream sends: `old` is out of the bin, stopped here to
+        forget the EOS of its drain."""
+        _drop(old)
+        relink = self._relinker(bin, hold.upstream, new, None, old, downstream, [], False)
+
+        def back() -> str | None:
+            hold.release()
+            return relink()
+
+        try:
+            error = await self._when_idle(hold.upstream, back)
+        except CommandError:
+            hold.release()
+            raise
+        if error is not None:
+            raise CommandError(error)
+        _drop(new)
 
     async def _attach(
-        self, tee: Gst.Element, template: str, new: list[_Link], *, name: str | None = None
+        self,
+        tee: Gst.Element,
+        template: str,
+        holder: Gst.Bin,
+        new: list[_Link],
+        name: str | None = None,
     ) -> Gst.Pad:
-        """Start `new` and link it to a new pad of `tee`, named `name` when it is free."""
-        bin = tee.get_parent()
-        for link in reversed(new):
-            link.element.sync_state_with_parent()
+        """Move `new` from `holder` into the bin of `tee`, start it and link it to a new pad of
+        `tee`, named `name` when it is free."""
         pad = None
-        if name is not None and tee.get_static_pad(name) is None:
-            pad = tee.request_pad(tee.get_pad_template(template), name, None)
-        pad = pad or tee.request_pad_simple(template)
-        if pad is None or (ret := pad.link(new[0].sink)) != _OK:
+        try:
+            _adopt(holder, new, tee.get_parent())
+            for link in reversed(new):
+                link.element.sync_state_with_parent()
+            if name is not None and tee.get_static_pad(name) is None:
+                pad = tee.request_pad(tee.get_pad_template(template), name, None)
+            pad = pad or tee.request_pad_simple(template)
+            if pad is None:
+                raise CommandError(f"{tee.get_name()} gave no pad for {_text(new)}")
+            _join(pad, new[0].sink)
+        except BaseException:
             if pad is not None:
                 tee.release_request_pad(pad)
-            self._drop(bin, new)
-            why = "no pad" if pad is None else ret.value_nick
-            raise CommandError(f"{_text(new)} did not link to {tee.get_name()}: {why}")
+            _drop(new)
+            raise
         return pad
 
     async def _detach(self, pad: Gst.Pad, old: list[_Link]) -> None:
@@ -678,7 +868,7 @@ class Editor:
         else:
             await self._drained(pad, old, unlink)
         tee.release_request_pad(pad)
-        self._drop(tee.get_parent(), old)
+        _drop(old)
 
     async def _when_idle(self, pad: Gst.Pad, relink: Callable[[], str | None]) -> str | None:
         """Call `relink` in an IDLE probe of `pad`: no data goes through it meanwhile."""
@@ -717,48 +907,53 @@ class Editor:
             """Under the lock: relink, once, and let the data flow."""
             if not handoff.done:
                 handoff.finish(relink())
-                upstream.remove_probe(handoff.probes["block"])
+                handoff.remove("block")
 
         def eos(pad: Gst.Pad, info: Gst.PadProbeInfo) -> Gst.PadProbeReturn:
-            if info.get_event().type != Gst.EventType.EOS:
-                return Gst.PadProbeReturn.OK
+            kind = info.get_event().type
             with handoff.lock:
+                if handoff.abandoned:  # the EOS sent goes no further, and then the probe
+                    if kind in (Gst.EventType.EOS, Gst.EventType.FLUSH_STOP):
+                        handoff.remove("eos")
+                    return Gst.PadProbeReturn.DROP if kind == Gst.EventType.EOS else ok
+                if kind != Gst.EventType.EOS:
+                    return ok
                 switch()
-            return Gst.PadProbeReturn.DROP if last is not None else Gst.PadProbeReturn.OK
+            return Gst.PadProbeReturn.DROP if last is not None else ok
 
         def blocked(pad: Gst.Pad, info: Gst.PadProbeInfo) -> Gst.PadProbeReturn:
             with handoff.lock:
                 if handoff.done:
                     return Gst.PadProbeReturn.PASS
                 if handoff.started:
-                    return Gst.PadProbeReturn.OK
+                    return ok
                 handoff.started = True
-                handoff.probes["eos"] = watched.add_probe(Gst.PadProbeType.EVENT_DOWNSTREAM, eos)
+                handoff.add("eos", watched, Gst.PadProbeType.EVENT_DOWNSTREAM, eos)
             old[0].sink.send_event(Gst.Event.new_eos())
-            return Gst.PadProbeReturn.OK
+            return ok
 
         def idle(pad: Gst.Pad, info: Gst.PadProbeInfo) -> Gst.PadProbeReturn:
             with handoff.lock:
                 switch()
             return Gst.PadProbeReturn.REMOVE
 
+        ok = Gst.PadProbeReturn.OK
         with handoff.lock:  # before the first callback reads the probe
-            handoff.probes["block"] = upstream.add_probe(Gst.PadProbeType.BLOCK_DOWNSTREAM, blocked)
+            handoff.add("block", upstream, Gst.PadProbeType.BLOCK_DOWNSTREAM, blocked)
         timeout = self._player.edit_timeout
         try:
             return await handoff.wait(timeout)
         except TimeoutError:
-            return await self._forced(handoff, upstream, old, switch, idle)
+            return await self._forced(handoff, old, switch, idle)
 
     async def _forced(
         self,
         handoff: _Handoff,
-        upstream: Gst.Pad,
         old: list[_Link],
         switch: Callable[[], None],
         idle: Callable[[Gst.Pad, Gst.PadProbeInfo], Gst.PadProbeReturn],
     ) -> str | None:
-        """Switch without the drain, `upstream` still blocked: once the last src pad of `old`
+        """Switch without the drain, upstream still blocked: once the last src pad of `old`
         pauses, as unlinking a queue's src pad while it pushes stops its stream."""
         timeout = self._player.edit_timeout
         last = old[-1].src
@@ -768,26 +963,20 @@ class Editor:
             if last is None:  # all of it goes: no pad of it is left linked to push into
                 switch()
             elif not handoff.done:  # never unlink a pad that may be pushing
-                handoff.probes["idle"] = last.add_probe(Gst.PadProbeType.IDLE, idle)
+                handoff.add("idle", last, Gst.PadProbeType.IDLE, idle)
         try:
             return await handoff.wait(timeout)
         except TimeoutError:
             with handoff.lock:
                 if not handoff.done:
-                    handoff.done = True
-                    assert last is not None  # else it switched
-                    last.remove_probe(handoff.probes["idle"])
-                    upstream.remove_probe(handoff.probes["block"])
+                    handoff.done = handoff.abandoned = True
+                    handoff.remove("idle")
+                    handoff.remove("block")
                     raise CommandError(
-                        f"{names} did not drain or pause within {timeout:g} s"
+                        f"{names} did not drain or pause within {timeout:g} s: they were sent "
+                        "an EOS and may no longer pass data"
                     ) from None
             return await handoff.wait(timeout)
-
-    def _drop(self, bin: Gst.Bin, chain: list[_Link]) -> None:
-        """Stop the elements of `chain` and take them out of `bin`."""
-        for link in chain:
-            link.element.set_state(Gst.State.NULL)
-            bin.remove(link.element)
 
     # -- results -- #
 

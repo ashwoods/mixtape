@@ -41,12 +41,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a chain that ends in a sink to a new pad of a tee and `prune(element)` takes such a branch
   off. While the pipeline plays, an insert waits for a pause in the data, and what goes drains
   first, with an EOS that does not reach the sinks (but a pruned branch's sink, so a muxer
-  finishes its file), for up to `Player.edit_timeout` seconds (5). Each is a change of the
-  history (`InsertChangeSpec` and the others), with the elements as plain data, and undone and
-  redone with the elements under their names and properties. A chain that does not parse or
-  link, does not take the caps that flow, or has a name its bin has, and an element that is not
-  one-in one-out or that a `prop` aliases, are refused with nothing changed; so is any change
-  while the pipeline is paused, or while another runs.
+  finishes its file), for up to `Player.edit_timeout` seconds (5); a drain that takes longer
+  logs a warning and switches anyway; when the data does not pause within another
+  `edit_timeout` either, the change fails, and what was sent the EOS may no longer pass data. Where the new link does not take the
+  caps that flow now, the data is held back until upstream switches to caps it takes, for up to
+  `edit_timeout` too; upstream that does not switch (a decoder that offers caps it never
+  sends) has the change refused and the links put back. Each is a change of the history
+  (`InsertChangeSpec` and the others), with the elements as plain data, and undone and redone
+  with the elements under their names and properties. A chain that does not parse, has a name
+  the pipeline has (but those it replaces), or has no caps in common with what it links to, and
+  an element that is not one-in one-out, is inside a bin such as `decodebin` or that a `prop`
+  aliases, are refused with nothing changed; so is any change while the pipeline is paused or
+  changes state, or while another runs. `revert` keeps a change applied when a later change of
+  another origin names one of its elements.
 
 ### Changed
 - The assistant's changes are the history's, with the origin `assistant`: its undo reverts

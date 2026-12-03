@@ -1,14 +1,22 @@
 """A player's history: one timeline of the changes made to it, which `undo` and `redo` step
 through. Its entries are plain data (`mixtape.spec`), with no GObject in them."""
 
+import asyncio
 import contextvars
 import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from .. import events
-from ..exceptions import CommandError, MixTapeError
-from ..spec import ChangeSpec, HistorySpec, SetChangeSpec
+from ..exceptions import CommandError
+from ..spec import (
+    BranchChangeSpec,
+    ChangeSpec,
+    HistorySpec,
+    PruneChangeSpec,
+    ReplaceChangeSpec,
+    SetChangeSpec,
+)
 
 if TYPE_CHECKING:
     from . import Player
@@ -23,6 +31,32 @@ MERGE_SECONDS = 2.0
 before it, merges into that change: a slider dragged is one change"""
 LIMIT = 100
 """The most changes the history keeps; the oldest go first"""
+KEPT = "kept: changed since by someone else"
+"""Why `revert` leaves a change applied that a later change of another origin builds on"""
+
+
+def _elements(change: ChangeSpec) -> set[str]:
+    """The names of the elements a change puts in or takes out, none for a set."""
+    match change:
+        case SetChangeSpec():
+            return set()
+        case ReplaceChangeSpec():
+            return {e.name for e in (*change.elements, *change.by)}
+        case _:
+            return {e.name for e in change.elements}
+
+
+def _named(change: ChangeSpec) -> set[str]:
+    """The names of the elements a change names: the one of its path for a set, else the ones
+    it puts in or takes out and the ones it links them to."""
+    if isinstance(change, SetChangeSpec):
+        key = change.path.rpartition(".")[0]
+        return {key.rpartition(".")[2]} if key else set()
+    if isinstance(change, BranchChangeSpec | PruneChangeSpec):
+        pads = [change.tee]
+    else:
+        pads = [change.upstream, change.downstream]
+    return _elements(change) | {p.element for p in pads if p.element is not None}
 
 
 class History:
@@ -34,6 +68,7 @@ class History:
         self._changes: list[ChangeSpec] = []
         self._position = 0
         self._merge_until: float | None = None  # when the last change stops taking merges
+        self._lock = asyncio.Lock()  # one undo, redo or revert at a time; sets go on meanwhile
         self.clock: Callable[[], float] = time.monotonic
         """The seconds the merging counts: a test may replace it"""
 
@@ -95,57 +130,86 @@ class History:
     async def undo(self) -> str:
         """Apply the inverse of the last applied change, unrecorded, and return its label.
         Raises `CommandError` when there is none or it fails, and then changes nothing."""
-        if (refusal := self.undo_refusal()) is not None:
-            raise CommandError(refusal)
-        change = self._changes[self._position - 1]
-        try:
-            await self._apply(change, undo=True)
-        except MixTapeError as exc:
-            raise CommandError(f"Could not undo {change.label}: {exc}") from exc
-        self._position -= 1
-        self._merge_until = None
-        self._changed()
-        return change.label
+        async with self._lock:
+            if (refusal := self.undo_refusal()) is not None:
+                raise CommandError(refusal)
+            change = self._changes[self._position - 1]
+            self._merge_until = None  # no set merges into it meanwhile
+            try:
+                await self._apply(change, undo=True)
+            except Exception as exc:
+                raise CommandError(f"Could not undo {change.label}: {exc}") from exc
+            self._place(change, applied=False)
+            return change.label
 
     async def redo(self) -> str:
         """Apply the first undone change again, unrecorded, and return its label. Raises
         `CommandError` when there is none or it fails, and then changes nothing."""
-        if (refusal := self.redo_refusal()) is not None:
-            raise CommandError(refusal)
-        change = self._changes[self._position]
-        try:
-            await self._apply(change, undo=False)
-        except MixTapeError as exc:
-            raise CommandError(f"Could not redo {change.label}: {exc}") from exc
-        self._position += 1
+        async with self._lock:
+            if (refusal := self.redo_refusal()) is not None:
+                raise CommandError(refusal)
+            change = self._changes[self._position]
+            self._merge_until = None
+            try:
+                await self._apply(change, undo=False)
+            except Exception as exc:
+                raise CommandError(f"Could not redo {change.label}: {exc}") from exc
+            self._place(change, applied=True)
+            return change.label
+
+    def _place(self, change: ChangeSpec, *, applied: bool) -> None:
+        """Put `change`, just undone or redone, at the end of the applied changes as they are
+        now, or first of the undone ones: changes recorded meanwhile stay applied, before it."""
+        index = next((i for i, c in enumerate(self._changes) if c is change), None)
+        if index is not None:
+            del self._changes[index]
+            if index < self._position:
+                self._position -= 1
+        self._changes.insert(self._position, change)
+        if applied:
+            self._position += 1
+        if (over := len(self._changes) - LIMIT) > 0:
+            del self._changes[:over]
+            self._position = max(self._position - over, 0)
         self._merge_until = None
         self._changed()
-        return change.label
 
     async def revert(self, who: str) -> list[dict[str, Any]]:
         """Undo every applied change of `who`, the last first, and remove them from the
         history, with the undone ones. A change that cannot be undone stays, as it is still
-        applied. Returns `{label}` for each, with `error` for those that failed."""
-        mine = [i for i in range(self._position) if self._changes[i].origin == who]
-        if not mine:
-            return []
-        reverted: list[dict[str, Any]] = []
-        gone: set[int] = set()
-        for index in reversed(mine):
-            change = self._changes[index]
-            entry: dict[str, Any] = {"label": change.label}
-            try:
-                await self._apply(change, undo=True)
-            except MixTapeError as exc:
-                entry["error"] = str(exc)
-            else:
-                gone.add(index)
-            reverted.append(entry)
-        self._changes = [c for i, c in enumerate(self._changes[: self._position]) if i not in gone]
-        self._position = len(self._changes)
-        self._merge_until = None
-        self._changed()
-        return reverted
+        applied, and so does one that a later change of another origin names an element of
+        (`KEPT`). Returns `{label}` for each, with `error` for those that stay."""
+        async with self._lock:
+            applied = self._changes[: self._position]
+            mine = [c for c in applied if c.origin == who]
+            if not mine:
+                return []
+            reverted: list[dict[str, Any]] = []
+            gone: list[ChangeSpec] = []
+            self._merge_until = None
+            for change in reversed(mine):
+                entry: dict[str, Any] = {"label": change.label}
+                now = self._changes[: self._position]  # with what was recorded meanwhile
+                at = next((i for i, c in enumerate(now) if c is change), len(now))
+                later = now[at + 1 :]
+                elements = _elements(change)
+                if any(c.origin != who and elements & _named(c) for c in later):
+                    entry["error"] = KEPT
+                else:
+                    try:
+                        await self._apply(change, undo=True)
+                    except Exception as exc:
+                        entry["error"] = str(exc)
+                    else:
+                        gone.append(change)
+                reverted.append(entry)
+            self._changes = [
+                c for c in self._changes[: self._position] if not any(c is g for g in gone)
+            ]
+            self._position = len(self._changes)
+            self._merge_until = None
+            self._changed()
+            return reverted
 
     async def _apply(self, change: ChangeSpec, *, undo: bool) -> None:
         """Apply `change`, or its inverse, without recording it."""

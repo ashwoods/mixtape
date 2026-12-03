@@ -540,9 +540,11 @@ class Player:
     async def revert(self, origin: str) -> list[dict[str, Any]]:
         """Undo every applied change of `origin` (see `mixtape.player.history.origin`), the
         last first, and remove them from the history, along with the changes that were undone.
-        A change that cannot be undone stays in the history, applied.
+        A change that cannot be undone stays in the history, applied, and so does one with an
+        element a later change of another origin names (the user set a property of an
+        element the assistant put in).
 
-        Returns `{"label": ...}` for each change, with `"error"` for those that failed."""
+        Returns `{"label": ...}` for each change, with `"error"` for those that stay."""
         self.setup()
         return await self._history.revert(origin)
 

@@ -2,6 +2,7 @@
 plays and while it is stopped, recorded in the history and undone."""
 
 import asyncio
+import logging
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -12,6 +13,7 @@ import pytest
 from mixtape import Player, prop
 from mixtape.events import ElementError, ModelChanged
 from mixtape.exceptions import MixTapeError
+from mixtape.player.history import KEPT, origin
 from mixtape.spec import ElementSnapshot, HistorySpec, InsertChangeSpec, PadRef, RemoveChangeSpec
 
 LIVE = (
@@ -21,6 +23,11 @@ LIVE = (
 NOT_LIVE = LIVE.replace("is-live=true", "is-live=false")
 TEE = "videotestsrc name=src is-live=true ! tee name=t ! queue name=q ! fakesink name=sink"
 PAUSED = "Change the pipeline while it plays or is stopped, not while it is paused"
+BUSY = "Another change is under way"
+
+
+class Quick(Player):
+    edit_timeout = 0.5
 
 
 def missing(*names: str) -> list[str]:
@@ -67,6 +74,24 @@ def labels(player: Player) -> list[str]:
 def plain(history: HistorySpec) -> None:
     """The history is plain data: it goes to JSON and back unchanged."""
     assert HistorySpec.model_validate(history.model_dump(mode="json")) == history
+
+
+def undrained(Gst: Any, player: Player, name: str) -> None:
+    """The element `name` drops the EOS sent into it: it never drains."""
+    player.pipeline.get_by_name(name).get_static_pad("sink").add_probe(
+        Gst.PadProbeType.EVENT_DOWNSTREAM,
+        lambda pad, info: (
+            Gst.PadProbeReturn.DROP
+            if info.get_event().type == Gst.EventType.EOS
+            else Gst.PadProbeReturn.OK
+        ),
+    )
+
+
+async def editing(player: Player) -> None:
+    """Wait until a change is under way."""
+    while player.unavailable().get("insert") != BUSY:
+        await asyncio.sleep(0.01)
 
 
 @pytest.mark.asyncio
@@ -178,11 +203,15 @@ async def test_replace_a_queue_while_playing(Gst: Any) -> None:
         count = counter(player)
         await bounded(player.play())
         await bounded(flowing(count))
-        await bounded(player.replace("q", by="queue name=q2 max-size-buffers=5"))
-        assert ("src", "q2") in links(player) and ("q2", "sink") in links(player)
+        await bounded(player.replace("q", by="queue name=q max-size-buffers=5"))  # its name
+        assert {("src", "q"), ("q", "sink")} <= links(player)
+        assert player.get("q.max-size-buffers") == 5
         await bounded(flowing(count))
         await bounded(player.undo())
-        assert ("q", "sink") in links(player)
+        assert player.get("q.max-size-buffers") == 200
+        await bounded(flowing(count))
+        await bounded(player.redo())
+        assert player.get("q.max-size-buffers") == 5
         await bounded(flowing(count))
         assert player.error is None
 
@@ -198,10 +227,13 @@ async def test_replace_an_encoder_while_playing(Gst: Any) -> None:
         count = counter(player)
         await bounded(player.play())
         await bounded(flowing(count))
-        by = "x264enc tune=zerolatency bitrate=300 name=enc2"
-        assert await bounded(player.replace("enc", by=by)) == ["enc2"]
+        by = "x264enc tune=zerolatency bitrate=300 name=enc"
+        assert await bounded(player.replace("enc", by=by)) == ["enc"]
         await bounded(flowing(count))
-        assert player.get("enc2.bitrate") == 300 and player.error is None
+        assert player.get("enc.bitrate") == 300 and player.error is None
+        await bounded(player.undo())
+        await bounded(flowing(count))
+        assert player.get("enc.bitrate") == 2048 and player.error is None
 
 
 @pytest.mark.asyncio
@@ -293,7 +325,7 @@ async def test_caps_the_chain_cannot_take_are_refused(Gst: Any) -> None:
         await bounded(player.play())
         await bounded(flowing(counter(player)))
         call = player.insert("audioconvert", after="f")
-        await refused(player, call, "audioconvert does not accept video/x-raw")
+        await refused(player, call, "f cannot link to audioconvert0: they have no caps in common")
 
 
 @pytest.mark.asyncio
@@ -325,6 +357,161 @@ async def test_a_name_the_bin_has_is_refused(Gst: Any) -> None:
 async def test_prune_of_an_element_off_a_tee_is_refused(Gst: Any) -> None:
     async with Player.from_description(LIVE) as player:
         await refused(player, player.prune("conv"), "is not on a pad of a tee")
+
+
+@pytest.mark.asyncio
+async def test_branch_refusals(Gst: Any) -> None:
+    async with Player.from_description(TEE) as player:
+        count = counter(player)
+        await bounded(player.play())
+        await refused(player, player.branch("q", "fakesink"), "q has no pads to request")
+        await refused(player, player.branch("t", "queue"), "not a chain of elements that ends")
+        call = player.branch("t", "audioconvert name=ac ! fakesink")
+        await refused(player, call, "t cannot link to ac: they have no caps in common")
+        assert [p.get_name() for p in player.pipeline.get_by_name("t").srcpads] == ["src_0"]
+        await bounded(flowing(count))
+        assert player.state == Gst.State.PLAYING and player.error is None
+
+
+@pytest.mark.asyncio
+async def test_a_link_that_cannot_be_made_is_refused_before_the_drain(Gst: Any) -> None:
+    description = (
+        "videotestsrc is-live=true ! capsfilter name=rgb caps=video/x-raw,format=RGB "
+        "! videoconvert name=c ! capsfilter name=i420 caps=video/x-raw,format=I420 "
+        "! fakesink name=sink"
+    )
+    async with Player.from_description(description) as player:
+        count = counter(player)
+        await bounded(player.play())
+        await bounded(flowing(count))
+        reason = "rgb cannot link to i420: they have no caps in common"
+        await refused(player, player.remove("c"), reason)
+        await bounded(flowing(count))
+        assert player.state == Gst.State.PLAYING and player.error is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(bool(missing("x264enc", "avdec_h264")), reason="needs x264enc, avdec_h264")
+async def test_caps_upstream_does_not_switch_to_are_refused_in_the_end(Gst: Any) -> None:
+    # avdec_h264 says it could make RGB, but it does not switch to it
+    description = (
+        "videotestsrc is-live=true ! video/x-raw,width=160,height=120 ! x264enc "
+        "tune=zerolatency ! avdec_h264 ! queue name=q ! fakesink name=sink"
+    )
+    async with Quick.from_description(description) as player:
+        count = counter(player)
+        await bounded(player.play())
+        await bounded(flowing(count))
+        call = player.insert("capsfilter name=cf caps=video/x-raw,format=RGB", after="q")
+        await refused(player, call, r"cf does not accept video/x-raw.* and q did not switch")
+        await bounded(flowing(count))
+        assert player.state == Gst.State.PLAYING and player.error is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(bool(missing("x264enc", "avdec_h264")), reason="needs x264enc, avdec_h264")
+async def test_a_remove_upstream_does_not_switch_for_is_put_back(Gst: Any) -> None:
+    description = (
+        "videotestsrc is-live=true ! video/x-raw,width=160,height=120 ! x264enc "
+        "tune=zerolatency ! avdec_h264 ! queue name=q ! videoconvert name=c "
+        "! capsfilter name=rgb caps=video/x-raw,format=RGB ! fakesink name=sink"
+    )
+    async with Quick.from_description(description) as player:
+        count = counter(player)
+        await bounded(player.play())
+        await bounded(flowing(count))
+        await refused(player, player.remove("c"), r"rgb does not accept .* and q did not switch")
+        assert {("q", "c"), ("c", "rgb")} <= links(player)
+        await bounded(flowing(count))
+        assert player.state == Gst.State.PLAYING and player.error is None
+
+
+@pytest.mark.asyncio
+async def test_a_pending_state_change_is_refused(Gst: Any) -> None:
+    async with Player.from_description("appsrc name=src ! fakesink") as player:  # no preroll
+        play = asyncio.create_task(player.play())
+        while player.pending == Gst.State.VOID_PENDING:
+            await asyncio.sleep(0.01)
+        await refused(player, player.insert("identity", after="src"), PAUSED)
+        await bounded(player.stop())
+        with pytest.raises(MixTapeError):
+            await bounded(play)
+
+
+@pytest.mark.asyncio
+async def test_an_element_inside_a_decoder_is_refused(Gst: Any) -> None:
+    description = "audiotestsrc is-live=true ! wavenc ! decodebin name=dec ! fakesink name=sink"
+    async with Player.from_description(description) as player:
+        await bounded(player.play())
+        await bounded(flowing(counter(player)))
+        dec = player.pipeline.get_by_name("dec")
+        key = next(k for k, e in player.element_keys().items() if e.get_parent() == dec)
+        reason = f"{key} is not one of the elements of the description"
+        await refused(player, player.remove(key), reason)
+        await refused(player, player.insert("identity", after=key), reason)
+
+
+# -- a drain that does not end -- #
+
+
+@pytest.mark.asyncio
+async def test_a_drain_past_the_timeout_switches_anyway(
+    Gst: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    async with Quick.from_description(LIVE) as player:
+        count = counter(player)
+        await bounded(player.play())
+        await bounded(player.insert("videoflip name=flip", after="f"))
+        undrained(Gst, player, "flip")
+        remove = asyncio.create_task(player.remove("flip"))
+        await bounded(editing(player))
+        with pytest.raises(MixTapeError, match=BUSY):
+            await player.insert("identity", after="f")
+        with caplog.at_level(logging.WARNING, logger="mixtape.player"):
+            await bounded(remove)
+        assert "flip did not drain within 0.5 s: switching anyway" in caplog.text
+        assert ("f", "conv") in links(player)
+        await bounded(flowing(count))
+        assert labels(player) == ["insert flip after f", "remove flip"]
+        assert player.error is None
+
+
+@pytest.mark.asyncio
+async def test_a_set_while_an_undo_waits_stays_applied(Gst: Any) -> None:
+    async with Quick.from_description(LIVE) as player:
+        await bounded(player.play())
+        await bounded(player.insert("videoflip name=flip", after="f"))
+        undrained(Gst, player, "flip")
+        undo = asyncio.create_task(player.undo())
+        await bounded(editing(player))
+        await player.set("src.pattern", "ball")
+        assert await bounded(undo) == "insert flip after f"
+        assert labels(player) == ["set src.pattern", "insert flip after f"]
+        assert player.history.position == 1 and player.get("src.pattern") == "ball"
+        assert await bounded(player.redo()) == "insert flip after f"
+        assert player.history.position == 2 and ("f", "flip") in links(player)
+
+
+@pytest.mark.asyncio
+async def test_revert_keeps_a_change_someone_else_built_on(Gst: Any) -> None:
+    async with Player.from_description(LIVE) as player:
+        await bounded(player.play())
+        token = origin.set("assistant")
+        try:
+            await bounded(player.insert("videoflip name=flip", after="f"))
+            await player.set("src.pattern", "ball")
+        finally:
+            origin.reset(token)
+        await player.set("flip.method", "clockwise")
+        assert await bounded(player.revert("assistant")) == [
+            {"label": "set src.pattern"},
+            {"label": "insert flip after f", "error": KEPT},
+        ]
+        assert labels(player) == ["insert flip after f", "set flip.method"]
+        assert player.get("flip.method") == "clockwise" and player.get("src.pattern") == "smpte"
+        assert await bounded(player.undo()) == "set flip.method"
+        assert await bounded(player.undo()) == "insert flip after f"
+        assert player.pipeline.get_by_name("flip") is None
 
 
 # -- sometimes pads -- #

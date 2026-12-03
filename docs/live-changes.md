@@ -184,11 +184,9 @@ $ kill -INT $!; wait
 ```
 
 The [control page](http.md#the-control-page) disables the commands that cannot run, with the
-reason, and shows the same history. It edits the graph: a **+** on a link inserts there, and an
-element's *Replace*, *Remove*, *+ Branch* and *Prune* tags run the other commands, with *Undo*
-and *Redo* in the graph's header. `GET /api/graph` gives each node its `edits`, the commands
-from this page that its pads and links allow on it, and the page draws a control only where one
-applies. A paused pipeline refuses them all, which `unavailable` says.
+reason, and runs these commands on its graph, with *Undo* and *Redo* in the graph's header.
+`GET /api/graph` gives each node its `edits`, the commands from this page that its pads and
+links allow on it, and the page draws a control only where one applies.
 
 ## How a playing pipeline is changed { #how }
 

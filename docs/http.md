@@ -71,8 +71,8 @@ alone; in a terminal of yours you would start it once, as above. They use the ad
   it. *Undo* and *Redo* in the graph's header name the change they step through, such as
   `Undo insert amp after vol`, from the [history](live-changes.md#history). While the pipeline is
   paused every edit control is disabled, with the player's reason in its tooltip and in the
-  graph's hint. A refused edit shows its reason in the form, or in the notices bar for *Remove*
-  and *Prune*.
+  graph's hint. A refused edit shows its reason in the form, or in the notices bar for *Remove*,
+  *Prune*, *Undo* and *Redo*.
 - A section for each exposed element, with a control for each of its properties: a switch, a
   number with a slider where the property has a range, a choice for an enum. They follow the
   pipeline live.

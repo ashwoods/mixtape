@@ -362,6 +362,14 @@ async def test_the_graph_says_which_edits_each_element_allows(Gst: Any) -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_branch_that_loops_back_to_its_tee_cannot_be_pruned(Gst: Any) -> None:
+    loop = "tee name=t ! queue name=q ! identity name=i ! t."
+    async with Player.from_description(loop) as player:
+        assert player.graph().nodes["q"].edits == ["insert", "remove", "replace"]
+        await refused(player, player.prune("q"), "q does not lead to a sink")
+
+
+@pytest.mark.asyncio
 async def test_a_name_the_bin_has_is_refused(Gst: Any) -> None:
     async with Player.from_description(LIVE) as player:
         reason = "has an element named 'conv' already"

@@ -50,6 +50,7 @@ SAMPLES: list[Sample] = [
     ),
     run(PAGE, "named", '^mixtape inspect "videotestsrc name=src', exact=True),
     run(PAGE, "expose-all", "^mixtape inspect --expose-all", exact=True),
+    run(PAGE, "expose", "^mixtape inspect --expose fakesink0", exact=True),
     run(PAGE, "namesakes", '^mixtape inspect "bin.(', exact=True),
     run(
         PAGE,

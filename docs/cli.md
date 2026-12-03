@@ -188,6 +188,7 @@ Commands:
   stop(eos: boolean = false, timeout: number | null = 5)  Set the pipeline to NULL, after an EOS when `eos` and it is playing.
   eos(timeout: number | null = 5)                         Send an EOS event and wait for the EOS message it causes, while playing, for up to `timeout` seconds: a streaming thread that hangs never carries it to the sinks.
   seek(position: number)                                  Seek to a position in seconds, flushing.
+  expose(element: string)                                 Expose the elements of the name of `element`, a key or a name, and those of that name that come later: their properties and action signals join the model.
   shout(word: string, times: integer = 2)                 Repeat a word.
 
 Properties:
@@ -252,8 +253,8 @@ $ mixtape inspect --json examples/demo.py:Demo \
 
 ### Which elements
 
-Only the elements you name (`name=src`) are exposed. The others are implementation, and
-`videotestsrc0` is not a stable name to build on:
+To begin with, only the elements you name (`name=src`) are exposed. The others are
+implementation, and `videotestsrc0` is not a stable name to build on:
 
 ```console
 $ mixtape inspect "videotestsrc name=src ! fakesink" | grep -E ' \(.*\) — '
@@ -272,6 +273,19 @@ fakesink0 (fakesink) — Fake Sink
 The elements inside a `playbin` or a `decodebin` are never named by you, so they only show up
 with `--expose-all`.
 
+`--expose NAME` exposes the elements of that name, and can be repeated. It also exposes those
+of that name that come later: a bin that makes its child again when it plays (an
+`autovideosink` and its `sink`) gets it exposed again. `fakesink0` is the name that GStreamer
+gave to this one:
+
+```console
+$ mixtape inspect --expose fakesink0 "videotestsrc name=src ! fakesink" | grep -E ' \(.*\) — '
+src (videotestsrc) — Video test source
+fakesink0 (fakesink) — Fake Sink
+```
+
+The `expose` command does the same in a running player, by name or key: see
+[Only named elements are exposed](concepts.md#only-named-elements-are-exposed).
 When two elements have the same name, in different bins, each is keyed by its dotted path,
 `a.q` and `b.q`, and a bare `q` names neither:
 
@@ -600,6 +614,7 @@ Commands:
   stop(eos: boolean = false, timeout: number | null = 5)  Set the pipeline to NULL, after an EOS when `eos` and it is playing.
   eos(timeout: number | null = 5)                         Send an EOS event and wait for the EOS message it causes, while playing, for up to `timeout` seconds: a streaming thread that hangs never carries it to the sinks.
   seek(position: number)                                  Seek to a position in seconds, flushing.
+  expose(element: string)                                 Expose the elements of the name of `element`, a key or a name, and those of that name that come later: their properties and action signals join the model.
   leaks.checkpoint()                                      The change in live objects by type since the last checkpoint
   leaks.reset()                                           Forget the live objects counted so far, and go on tracking
 

@@ -56,7 +56,9 @@ alone; in a terminal of yours you would start it once, as above. They use the ad
   position and whether the page is connected. The transport buttons, the seek bar and the *Run*
   button of a command are disabled while the command cannot run, with the reason.
 - The pipeline graph: the elements and the links between them, drawn dashed when the element is
-  not exposed. Click an element to jump to its properties and hover a link for its caps.
+  not exposed. Click an element to jump to its properties and hover a link for its caps. An
+  element that is not exposed is a button: hover it for *Expose*, and a click exposes it and
+  jumps to its new properties.
 - A section for each exposed element, with a control for each of its properties: a switch, a
   number with a slider where the property has a range, a choice for an enum. They follow the
   pipeline live.
@@ -77,7 +79,7 @@ new pads, links and caps, without a reload. With the `perf` feature (see
 | `GET /api/model` | the player's `describe()`: its commands, properties and elements, as JSON (see `mixtape inspect --json`), with `unavailable`: the commands that cannot run now, with the reason |
 | `GET /api/graph` | its `graph()`: the elements and the links between them, with their caps |
 | `POST /api/commands/<name>` | runs a command with the JSON object in the body as its arguments, which is optional, and returns `{"result": ...}` |
-| `GET /api/elements/<element>` | the readable properties of an exposed element, as `{name: value}` |
+| `GET /api/elements/<element>` | the readable properties of an exposed element, as `{name: value}`; for one that is not exposed, a 404 that says [how to expose it](#expose-an-element) |
 | `PATCH /api/elements/<element>` | sets properties of an element from a JSON `{name: value}`, and returns the new values |
 | `GET /api/properties` | the readable properties of the player: the built-ins, its aliases and those of its features |
 | `PATCH /api/properties` | sets some of them |
@@ -107,7 +109,32 @@ $ curl -s 127.0.0.1:8047/api/properties; echo; kill -INT $!
 
 Elements are keyed as `mixtape inspect` shows them: by their name, or by their dotted path
 (`a.q`) when two share a name. A name that is not given, `audiotestsrc0`, is not exposed, so
-there is no `/api/elements/audiotestsrc0`, but the graph shows it.
+`/api/elements/audiotestsrc0` is a 404 until you [expose it](#expose-an-element), but the graph
+shows it.
+
+### Expose an element { #expose-an-element }
+
+The `expose` command exposes an element that is in the graph, by its key or its name, and the
+elements of that name that come later. The 404 of an element that is there but not exposed
+says so, with the command in its `hint`:
+
+```console
+$ mixtape run --http 8047 \
+    "audiotestsrc is-live=true ! volume name=vol ! fakesink name=sink" 2>/dev/null &
+$ until curl -sf 127.0.0.1:8047/api/model > /dev/null; do sleep 0.2; done
+$ curl -s 127.0.0.1:8047/api/elements/audiotestsrc0 -w ' %{http_code}\n'
+$ curl -s -X POST 127.0.0.1:8047/api/commands/expose -d '{"element": "audiotestsrc0"}'; echo
+$ curl -s 127.0.0.1:8047/api/elements/audiotestsrc0 | grep -o '"freq":[0-9.]*'; kill -INT $!
+{"detail":"'audiotestsrc0' is not exposed","code":"unknown_name","hint":"expose it: POST /api/commands/expose {\"element\": \"audiotestsrc0\"}"} 404
+{"result":null}
+"freq":440.0
+```
+
+That is how a client reaches what a bin made for itself, such as the `sink` of an
+`autovideosink`, which `mixtape run --http` does not expose to begin with. A name that no
+element has is the usual 404, `Unknown element 'nosuch'`, with the close names in its `hint`.
+The model changes, so the WebSocket publishes a `model` event, as for any other change: see
+[Events](#events-the-websocket).
 
 ### Set properties and run commands
 
@@ -155,7 +182,7 @@ name it is `did you mean 'a' or 'b'?` with the close names. The status says whos
 
 | Status | When |
 |---|---|
-| 404 | an unknown element, property or command name |
+| 404 | an unknown element, property or command name, or an element that is not [exposed](#expose-an-element) |
 | 422 | a value that does not fit the property or the arguments of a command, a body that is not a JSON object, or a read-only property |
 | 409 | a command that cannot do what was asked now, such as an EOS while the pipeline is not playing, or that [cannot run](library.md#commands-that-cannot-run) |
 | 500 | the pipeline failed: `detail` has the element and its message |

@@ -33,7 +33,7 @@ It has these parts, each under its own name:
 | In the model | Comes from | Example |
 |--------------|------------|---------|
 | Built-in properties | every player has them | `state`, `position`, `duration` |
-| Built-in commands | every player has them | `play`, `pause`, `stop`, `eos`, `seek` |
+| Built-in commands | every player has them | `play`, `pause`, `stop`, `eos`, `seek`, `expose` |
 | Element properties | the GObject properties of an exposed element | `vol.volume` |
 | Aliases | `prop("vol.volume")` on a `Player` subclass: an element property under a name of your own | `gain` |
 | Computed properties | a method with `@prop`, typed by its return hint | `frames` |
@@ -59,8 +59,22 @@ pipeline can have dozens of them, many made by elements for their own use. The p
 shows the others as not exposed. The elements inside a `playbin` or a `decodebin` are never
 named by you, so they are not exposed either.
 
-`expose_all=True` of a player, or `--expose-all` on the command line, exposes every element.
-Two elements of one name in different bins are keyed by their dotted path, `a.q` and `b.q`.
+To expose more, there are three ways, from the widest:
+
+- `expose_all=True` of a player, or `--expose-all` on the command line, exposes every element.
+- `expose=["sink"]` of a player, or `--expose sink` (repeatable) on the command line, exposes the
+  elements of that name from the start.
+- The built-in command `expose(element)` exposes one by its key or its name, while the pipeline
+  runs. It is how the page, the [HTTP API](http.md#expose-an-element) and
+  [the assistant](assistant.md#permissions) reach an element that a bin made, such as the `sink`
+  of an `autovideosink`.
+
+Exposing follows the name, not the object. A bin makes its child again on the next play, and
+the new one is exposed as well; and so is a namesake in another bin. Two elements of one name
+in different bins are keyed by their dotted path, `a.q` and `b.q`. There is no way to expose
+less again, short of building another player. A name that no element has is an
+[`UnknownNameError`](reference.md#mixtape.exceptions.UnknownNameError), with a hint of the close
+names.
 
 ## Threads { #threads }
 

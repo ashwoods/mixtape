@@ -906,9 +906,9 @@ def _fail(message: object, code: str, hint: str | None = None) -> None:
 
 def _fail_on(exc: MixTapeError) -> None:
     """Print a library error, with its code and hint."""
-    from .exceptions import UnknownNameError
+    from .exceptions import EditsError, UnknownNameError
 
-    _fail(exc, exc.code, exc.hint if isinstance(exc, UnknownNameError) else None)
+    _fail(exc, exc.code, exc.hint if isinstance(exc, UnknownNameError | EditsError) else None)
 
 
 def _pipeline_error(error: PlayerPipelineError, verbose: int) -> None:

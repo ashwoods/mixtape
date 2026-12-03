@@ -94,7 +94,9 @@ class History:
     def load(self, base: list[ChangeSpec], changes: list[ChangeSpec]) -> None:
         """Take `base` and `changes` as applied, as `persist` made them again."""
         self.base = list(base)
-        self._changes = list(changes)
+        over = max(len(changes) - LIMIT, 0)
+        self._past_limit(changes[:over])
+        self._changes = list(changes[over:])
         self._position = len(self._changes)
         self._merge_until = None
         self._changed()
@@ -263,5 +265,5 @@ class History:
 
     def _changed(self) -> None:
         self._player._publish(events.HistoryChanged(self.spec()))
-        if (edits := self._player._edits) is not None:
+        if (edits := self._player._persisted) is not None:
             edits.changed()

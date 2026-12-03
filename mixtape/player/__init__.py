@@ -140,7 +140,7 @@ class Player:
         self._watch = Watcher(self, self._model)
         self._history = History(self)
         self._editor = Editor(self)
-        self._edits: Edits | None = None  # the file `persist` keeps the changes in
+        self._persisted: Edits | None = None  # the file `persist` keeps the changes in
         self._attached: list[Feature] = []  # in the order they attached
         for alias in self._declarations().props.values():
             self._model.locate(alias.target, exposed=False)  # a typo fails here
@@ -286,7 +286,7 @@ class Player:
         except RuntimeError as exc:
             raise PlayerNotConfigured("setup needs a running asyncio loop") from exc
         if self._loop is not None and self._loop.is_closed():
-            self._close_edits()  # its timers died with it
+            self._close_persisted()  # its timers died with it
             self._detach_features()  # they were attached to it
             self._loop = None  # the loop died without a teardown
             self._bus.release()
@@ -339,7 +339,7 @@ class Player:
         self._teardown(null=True)
 
     def _teardown(self, *, null: bool) -> None:
-        self._close_edits()
+        self._close_persisted()
         self._watch.disconnect_notify()
         self._watch.disconnect_relinks()
         self._machine.teardown_null(null=null)
@@ -357,11 +357,11 @@ class Player:
             self._events = events.Broadcast()  # its subscribers died with the loop
         self._machine.clear_reports()
 
-    def _close_edits(self) -> None:
+    def _close_persisted(self) -> None:
         """Save the changes that wait to be, and stop keeping them in the file."""
-        if self._edits is not None:
-            self._edits.close()
-            self._edits = None
+        if self._persisted is not None:
+            self._persisted.close()
+            self._persisted = None
             self._history.base = None
 
     async def __aenter__(self) -> Self:
@@ -478,8 +478,8 @@ class Player:
         comes, as on the next play."""
         self._model.expose(element)
         self._shape_changed()  # publishes ModelChanged, and its property changes from now
-        if self._edits is not None:
-            self._edits.changed()
+        if self._persisted is not None:
+            self._persisted.changed()
 
     @command(when=lambda self: self._history.undo_refusal() or True)
     async def undo(self) -> str:
@@ -589,13 +589,13 @@ class Player:
 
         Returns `{"label": ...}` for each saved change, with `"error"` for those that wait."""
         self.setup()
-        if self._edits is not None:
-            raise EditsError(f"The player keeps its changes in {self._edits.path} already")
+        if self._persisted is not None:
+            raise EditsError(f"The player keeps its changes in {self._persisted.path} already")
         if self.state not in (Gst.State.NULL, Gst.State.READY) or self._history.applied():
             raise EditsError("Keep the changes from the start: in NULL or READY, before any")
         edits = Edits(self, Path(path))
         saved = edits.open()
-        self._edits = edits
+        self._persisted = edits
         self._history.base = []
         if saved is None:
             edits.save()  # the description it is for, from now on
@@ -603,7 +603,8 @@ class Player:
         try:
             return await edits.restore(saved)
         except BaseException:
-            self._edits = None
+            self._persisted = None
+            self._history.base = None
             edits.close(save=False)
             raise
 

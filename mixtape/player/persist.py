@@ -26,6 +26,9 @@ logger = logging.getLogger(__name__)
 DELAY = 0.2
 """Seconds the changes gather before they are saved: a slider dragged is one write"""
 
+RETRY = 0.05
+"""Seconds between looks whether a waiting change can be tried: no other under way"""
+
 
 class Edits:
     """The file a player keeps its changes in, which it alone writes while it has it."""
@@ -37,6 +40,8 @@ class Edits:
         self._timer: asyncio.TimerHandle | None = None
         self._waiting: list[ChangeSpec] = []  # saved, not made yet: tried again once playing
         self._retry: asyncio.Task[None] | None = None
+        self._trying = False  # the waiting ones are tried again: the file leaves them out
+        self._dirty = False  # changed since the last save
 
     def open(self) -> EditsSpec | None:
         """Lock the file for this player and read what it saved, None for a new file."""
@@ -50,6 +55,9 @@ class Edits:
         except BlockingIOError:
             os.close(fd)
             raise EditsError(f"Another player keeps its changes in {self.path}") from None
+        except OSError as exc:  # a file system without locks
+            os.close(fd)
+            raise EditsError(f"Cannot lock {lock}: {exc.strerror}") from exc
         self._lock = fd
         try:
             return self._read()
@@ -73,8 +81,8 @@ class Edits:
         if saved.description != description:
             raise EditsError(
                 f"{self.path} has the changes of another pipeline, {saved.description!r}, "
-                f"not {description!r}: delete it to start again, or keep these changes in "
-                "another file"
+                f"not {description!r}",
+                hint="delete it to start again, or keep these changes in another file",
             )
         return saved
 
@@ -114,7 +122,11 @@ class Edits:
     async def _when_playing(self, stream: events.EventStream) -> None:
         """Make the waiting changes once the pipeline plays: a change to a pad or an element
         that the pipeline makes as it starts (a decodebin's) could not be made before. Those
-        that fail again are dropped."""
+        that fail again are dropped.
+
+        The file leaves them out while they are tried: a change that crashes the process
+        is not made again on the next start, and again. A change is tried when the pipeline
+        plays and no other is under way: it is not refused for the moment it comes at."""
         try:
             async for event in stream:
                 if (
@@ -127,23 +139,31 @@ class Edits:
                 return  # torn down first: the file keeps them for the next start
         finally:
             stream.close()
-        history = self._player._history
+        player, history = self._player, self._player._history
+        self._trying = True
+        self.save()
         while self._waiting:
             change = self._waiting[0]
-            try:
-                await history._apply(change, undo=False)
-            except Exception as exc:
-                for dropped in self._waiting:
-                    why = exc if dropped is change else f"after {change.label}"
-                    logger.warning("Dropped the saved change %s: %s", dropped.label, why)
-                self._waiting = []
-                self.changed()
-                return
-            del self._waiting[0]
-            history.add(change)
+            while player.state != Gst.State.PLAYING or player._editor.refusal() is not None:
+                await asyncio.sleep(RETRY)
+            async with history._lock:
+                try:
+                    await history._apply(change, undo=False)
+                except Exception as exc:
+                    for dropped in self._waiting:
+                        why = exc if dropped is change else f"after {change.label}"
+                        logger.warning("Dropped the saved change %s: %s", dropped.label, why)
+                    self._waiting = []
+                    self._trying = False
+                    self.changed()
+                    return
+                del self._waiting[0]
+                history.add(change)
+        self._trying = False
 
     def changed(self) -> None:
         """Save the changes in `DELAY`, with those that come until then."""
+        self._dirty = True
         loop = self._player.loop
         if self._timer is None and loop is not None and not loop.is_closed():
             self._timer = loop.call_later(DELAY, self.save)
@@ -159,7 +179,7 @@ class Edits:
             description=player.pipeline_description,
             exposed=player._model.exposed_names,
             base=history.base or [],
-            changes=[*history.applied(), *self._waiting],
+            changes=[*history.applied(), *([] if self._trying else self._waiting)],
         )
         temporary = self.path.with_name(f"{self.path.name}.tmp")
         try:
@@ -172,13 +192,26 @@ class Edits:
             os.replace(temporary, self.path)
         except OSError as exc:
             logger.error("Could not save the changes in %s: %s", self.path, exc)
+            with contextlib.suppress(OSError):
+                os.unlink(temporary)
+            return
+        self._dirty = False
+        with contextlib.suppress(OSError):  # the rename itself survives a power cut
+            directory = os.open(self.path.parent, os.O_RDONLY)
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
 
     def close(self, *, save: bool = True) -> None:
         """Save what waits to be saved, and let another player have the file."""
         if self._retry is not None:
-            self._retry.cancel()
+            if not self._retry.done() and not self._retry.get_loop().is_closed():
+                self._retry.cancel()
             self._retry = None
-        if self._timer is not None and save:
+            if self._trying:  # stopped before they were tried: the next start tries them
+                self._trying, self._dirty = False, bool(self._waiting) or self._dirty
+        if self._dirty and save:
             self.save()
         if self._timer is not None:
             self._timer.cancel()

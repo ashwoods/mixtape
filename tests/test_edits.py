@@ -11,6 +11,7 @@ import subprocess
 import sys
 import time
 import urllib.request
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +21,7 @@ from mixtape import Player
 from mixtape.cli import main
 from mixtape.exceptions import EditsError
 from mixtape.player.persist import DELAY
-from mixtape.spec import EditsSpec, SetChangeSpec
+from mixtape.spec import ChangeSpec, EditsSpec, SetChangeSpec
 
 TEE = (
     "audiotestsrc name=src is-live=true ! tee name=t ! queue name=q ! volume name=vol "
@@ -114,36 +115,91 @@ async def test_a_change_that_fails_waits_until_the_pipeline_plays(
 ) -> None:
     """The decodebin makes its wavparse as it starts: a set of it waits until then. A change
     that fails then too is dropped, with those after it."""
-    description = "audiotestsrc is-live=true ! wavenc ! decodebin name=d ! fakesink name=sink"
-    later = SetChangeSpec(
-        label="set wavparse0.ignore-length", path="wavparse0.ignore-length", old=False, new=True
-    )
+    path = tmp_path / "edits.json"
     never = SetChangeSpec(label="set nope.x", path="nope.x", old=0, new=1)
     after = SetChangeSpec(label="set sink.sync", path="sink.sync", old=False, new=True)
-    path = tmp_path / "edits.json"
-    path.write_text(
-        EditsSpec(
-            description=description, exposed=["wavparse0"], changes=[later, never, after]
-        ).model_dump_json()
-    )
-    player = Player.from_description(description)
+    later = waiting(Gst, path, never, after)
+    player = Player.from_description(DECODED)
     async with player:
         report = await player.persist(path)
-        assert [r.get("error", "") for r in report][1:] == ["after set wavparse0.ignore-length"] * 2
-        assert "'wavparse0.ignore-length'" in report[0]["error"]
+        assert [r.get("error", "") for r in report][1:] == [f"after {later.label}"] * 2
+        assert f"'{later.path}'" in report[0]["error"]
         assert player.history.changes == []
         assert saved(path).changes == [later, never, after]  # until they are tried again
         with caplog.at_level(logging.WARNING, "mixtape"):
             await player.play()
-            while "set sink.sync" not in caplog.text:
-                await asyncio.sleep(0.01)
+            await bounded(until(lambda: "set sink.sync" in caplog.text))
             await asyncio.sleep(DELAY * 2)  # saved
-        assert player.get("wavparse0.ignore-length") is True
+        assert player.get(later.path) is True
         assert player.get("sink.sync") is False
         assert player.history.changes == [later]
     assert saved(path).changes == [later]
     assert "Dropped the saved change set nope.x" in caplog.text
     assert "Dropped the saved change set sink.sync: after set nope.x" in caplog.text
+
+
+DECODED = (
+    "audiotestsrc name=src is-live=true ! volume name=vol ! wavenc name=enc ! decodebin "
+    "! fakesink name=sink"
+)
+
+
+def bounded(awaitable: Any) -> Any:
+    return asyncio.wait_for(awaitable, 5)
+
+
+async def until(condition: Callable[[], bool]) -> None:
+    while not condition():
+        await asyncio.sleep(0.01)
+
+
+def waiting(Gst: Any, path: Path, *changes: ChangeSpec) -> SetChangeSpec:
+    """Save `changes` for `DECODED`, after a set of the wavparse its decodebin makes as it
+    starts, so they all wait for it to play. Returns that set."""
+    probe = Gst.ElementFactory.make("wavparse")  # the names count up in the process
+    name = f"wavparse{int(probe.get_name().removeprefix('wavparse')) + 1}"
+    later = SetChangeSpec(
+        label=f"set {name}.ignore-length", path=f"{name}.ignore-length", old=False, new=True
+    )
+    spec = EditsSpec(description=DECODED, exposed=[name], changes=[later, *changes])
+    path.write_text(spec.model_dump_json())
+    return later
+
+
+@pytest.mark.asyncio
+async def test_a_waiting_change_waits_for_another_under_way(Gst: Any, tmp_path: Path) -> None:
+    """An edit under way when the pipeline starts to play refuses another for the moment: the
+    waiting ones wait for it to end, and are not dropped. Meanwhile the file leaves them out,
+    so that one that crashes the process is not made again on every start."""
+    path = tmp_path / "edits.json"
+    async with Player.from_description(DECODED) as other:
+        await other.insert("audioamplify name=amp", after="vol")
+        [insert] = other.history.changes
+    later = waiting(Gst, path, insert)
+    player = Player.from_description(DECODED)
+    async with player:
+        await player.persist(path)
+        async with player._editor._lock:  # another edit, under way
+            await player.play()
+            await asyncio.sleep(DELAY * 2)
+            assert saved(path).changes == []
+        await bounded(until(lambda: player.history.changes == [later, insert]))
+        assert "amp" in player.graph().nodes
+    assert saved(path).changes == [later, insert]
+
+
+def test_a_loop_closed_while_changes_wait(Gst: Any, tmp_path: Path) -> None:
+    """A loop closed with the retry waiting on it: the player is used again, and the file
+    keeps the waiting changes."""
+    path = tmp_path / "edits.json"
+    later = waiting(Gst, path)
+    player = Player.from_description(DECODED)
+    loop = asyncio.new_event_loop()
+    loop.run_until_complete(player.persist(path))
+    loop.close()
+    asyncio.run(player.ready())  # used to raise "Event loop is closed"
+    player.teardown()
+    assert saved(path).changes == [later]
 
 
 @pytest.mark.asyncio

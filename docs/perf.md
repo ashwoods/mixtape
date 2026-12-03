@@ -92,7 +92,11 @@ removed.
 `perf` reads GStreamer's debug log itself and passes on the lines that are not its tracers':
 to stderr, or to the file `GST_DEBUG_FILE` names (`%p` is the process id, `-` is stdout), so
 that file has your categories but not the tracer records. A `GST_DEBUG_FILE` with `%r`, a
-number `perf` cannot know, gets the tracer records as well.
+number `perf` cannot know, gets the tracer records as well. When other code in the process
+removed GStreamer's default logger before `perf` started, as a Sentry tracer may, `perf` passes
+nothing on either. It leaves out one warning of its own making, `No value transform to serialize
+field 'gerror'`: its `stats` tracer records every bus message, and GStreamer cannot write the
+error of an error message.
 
 ## The report
 

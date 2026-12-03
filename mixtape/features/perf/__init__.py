@@ -67,7 +67,10 @@ class Perf(Feature):
     The core tracers write to the debug log only: it turns on its `GST_TRACER` category at level
     7 (unless `GST_DEBUG` names it) and reads the log from GStreamer's ring buffer logger, in
     memory, instead of its default logger, and echoes the lines that are not the tracers' to
-    where that would: stderr, or the `GST_DEBUG_FILE` of the environment.
+    where that would: stderr, or the `GST_DEBUG_FILE` of the environment. When other code
+    removed the default logger first, as sentry-gst does, it echoes nothing either. It leaves
+    out the warning GStreamer logs as `stats` records an error message, whose GError it cannot
+    write.
 
     Tracers are created by `Gst.init` and never later, one of each per process: build the
     player with `Player.from_description` or `mixtape run`, first in the process. They are

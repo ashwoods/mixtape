@@ -595,6 +595,56 @@ def test_a_gst_debug_file_gets_the_other_lines_and_not_the_tracers(tmp_path: Pat
     assert "GST_STATES" not in done.stderr
 
 
+MISSING = "filesrc location=/nonexistent ! fakesink"
+GST_LINE = re.compile(r"^\d+:\d\d:\d\d\.\d{9} ", re.MULTILINE)
+
+LOGGER_GONE = textwrap.dedent(f"""
+    import sys
+    import gi
+    gi.require_version("Gst", "1.0")
+    from gi.repository import Gst
+    from mixtape.cli import main
+    from mixtape.features.perf.collect import prepare
+
+    prepare()
+    Gst.init(None)
+    # as sentry-gst does when GStreamer prints nothing: it removes the default logger and raises
+    # the threshold for a logger of its own
+    Gst.debug_remove_log_function(None)
+    Gst.debug_set_default_threshold(Gst.DebugLevel.WARNING)
+    sys.exit(main(["run", "--feature", "perf", "{MISSING}"]))
+""")
+
+
+def test_perf_echoes_nothing_when_the_default_logger_was_gone() -> None:
+    """It printed the WARNING lines the other code raised the threshold for, to stderr."""
+    done = subprocess.run(
+        [sys.executable, "-c", LOGGER_GONE],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        env=run_env(),
+    )
+    assert done.returncode == 1, done.stderr
+    assert "error: filesrc0: Resource not found." in done.stderr
+    assert not GST_LINE.search(done.stderr), done.stderr
+
+
+def test_perf_leaves_out_the_warnings_of_errors_its_stats_tracer_cannot_write() -> None:
+    """`stats` records each bus message, and GStreamer warns that it cannot write the GError
+    of an error message: perf ignores those records, and the warnings were its own noise."""
+    done = subprocess.run(
+        [sys.executable, "-m", "mixtape", "run", "--feature", "perf", MISSING],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        env={**run_env(), "GST_DEBUG": "2"},
+    )
+    assert done.returncode == 1, done.stderr
+    assert "gst_file_src_start" in done.stderr  # what GST_DEBUG asked for
+    assert "GError" not in done.stderr
+
+
 def test_a_short_last_window_has_no_rates(tmp_path: Path) -> None:
     """The fraction of a second between the last poll and the stop gave the CPU of a few
     milliseconds, which made `perf compare` flag threads like `asyncio_0` at 80%."""

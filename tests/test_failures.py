@@ -7,6 +7,7 @@ import os
 import signal
 import subprocess
 import sys
+import textwrap
 import threading
 import time
 from pathlib import Path
@@ -116,8 +117,8 @@ async def test_a_failed_stop_names_the_element_and_leaves_the_bus_working():
 async def test_a_failed_start_is_raised_and_stops_the_pipeline():
     async with Player.from_description("videotestsrc ! pyfaulty name=f mode=start ! fakesink") as p:
         stream = p.events()
-        # not always naming f: GstBin's undo of the failed change may reset what it returns
-        with pytest.raises(PlayerSetStateError, match="Could not set the pipeline to playing"):
+        # f posts no ERROR: it is named by GstBin's retry of the change, which the player awaits
+        with pytest.raises(PlayerSetStateError, match="to playing: f failed"):
             await bounded(p.play())
         # GstBin's undo made the pipeline commit PAUSED, half way up: it is stopped instead
         assert (p.state, p.pending) == (Gst.State.NULL, Gst.State.VOID_PENDING)
@@ -167,6 +168,57 @@ async def test_a_start_that_posts_errors_raises_the_first():
             assert (raised.value.source, raised.value.message) == ("f", "Cannot start.")
             assert p.error is raised.value
             assert p.state == Gst.State.NULL
+
+
+SLOW_RETRY = textwrap.dedent("""
+    import asyncio, sys, time
+    import tests.elements
+    from gi.repository import Gst
+    from mixtape import Player
+    from mixtape.exceptions import PlayerSetStateError
+
+    category, level, text = sys.argv[1:]
+
+    def slow(category, level, file, function, line, obj, message, *_):
+        if function == "gst_bin_continue_func" and message.get().startswith(text):
+            time.sleep(0.2)
+
+    async def main():
+        description = "videotestsrc ! pyfaulty name=f mode=start ! fakesink"
+        async with Player.from_description(description) as p:
+            # once the elements exist: PyGObject takes the floating reference of an element
+            # under construction, as it wraps the object of a line
+            Gst.debug_remove_log_function(None)
+            Gst.debug_add_log_function(slow, None)
+            Gst.debug_set_threshold_for_name(category, Gst.DebugLevel(int(level)))
+            try:
+                await p.play()
+            except PlayerSetStateError as exc:
+                print(exc)
+            Gst.debug_set_threshold_for_name(category, Gst.DebugLevel.NONE)
+
+    asyncio.run(main())
+""")
+
+
+@pytest.mark.parametrize(
+    "where",
+    [("bin", "5", "waiting for state lock"), ("GST_STATES", "4", "continue state change")],
+    ids=["before-it-starts", "while-it-runs"],
+)
+def test_a_failed_start_names_the_element_when_gstbins_retry_is_slow(where):
+    """GstBin's undo of a failed start resets what the element returns, and only the retry it
+    queues on a thread fails it again: the player read the elements before a slow retry (a
+    tracer on its path) was done, and named none."""
+    done = subprocess.run(
+        [sys.executable, "-c", SLOW_RETRY, *where],
+        capture_output=True,
+        text=True,
+        timeout=20,
+        cwd=ROOT,
+    )
+    assert done.returncode == 0, done.stderr
+    assert done.stdout == "Could not set the pipeline to playing: f failed\n", done.stderr
 
 
 def test_a_failed_stop_keeps_the_pipeline_instead_of_disposing_it_outside_null():

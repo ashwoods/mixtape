@@ -7,6 +7,7 @@ import concurrent.futures
 import contextlib
 import ctypes
 import logging
+import time
 from collections.abc import Callable
 from typing import Protocol
 
@@ -29,6 +30,20 @@ GStreamer cannot free an element that has not stopped, and says so with a CRITIC
 may free module globals at exit, before or after the pipeline's other holders, so the set holds
 one more reference, which nobody drops."""
 ctypes.pythonapi.Py_IncRef(ctypes.py_object(_kept))
+
+
+def _await_retry(pipeline: Gst.Pipeline, timeout: float) -> None:
+    """Wait up to `timeout` for the retry GstBin queues when an element commits an async change
+    while the change fails: GstBin's undo of the change reset what the failed element returns,
+    and the retry fails it again, which names it. Until the retry starts, on a thread pool with
+    no signal to wait for, the pipeline has committed its next state and has no newer one
+    (`current_state == next_state`); while it runs, the pipeline is ASYNC."""
+    deadline = time.monotonic() + timeout
+    while pipeline.current_state == pipeline.next_state != Gst.State.VOID_PENDING:
+        if time.monotonic() >= deadline:
+            return
+        time.sleep(0.001)
+    pipeline.get_state(max(0, round((deadline - time.monotonic()) * Gst.SECOND)))
 
 
 class Host(Protocol):
@@ -252,7 +267,10 @@ class StateMachine:
         the state the change left and what `set_state` returned."""
 
         def change() -> _Changed:
-            return self._host.state, self._host.pipeline.set_state(state)
+            old, ret = self._host.state, self._host.pipeline.set_state(state)
+            if ret == Gst.StateChangeReturn.FAILURE:
+                _await_retry(self._host.pipeline, self._host.state_timeout)
+            return old, ret
 
         self._changing = _in_thread(change, after=self._changing)
         self._changing_to = state
@@ -351,9 +369,10 @@ class StateMachine:
 
     def _failed(self, state: Gst.State) -> PlayerSetStateError:
         """The error of a failed change, naming the elements that failed it when they still
-        say so. An element that fails a change up without posting an ERROR may not be named:
-        GstBin undoes the change on every child, which resets what the failed one returns,
-        and it posts no message (only a tracer hook, which Python cannot get, sees it)."""
+        say so. An element that fails a change up without posting an ERROR is named only when
+        GstBin retries the change (see `_await_retry`): GstBin undoes the change on every child,
+        which resets what the failed one returns, and it posts no message (only a tracer hook,
+        which Python cannot get, sees it)."""
         if state == Gst.State.NULL and self._host.state != Gst.State.NULL:
             # GstPipeline flushes it for NULL, even when it fails
             self._host.bus.set_flushing(False)

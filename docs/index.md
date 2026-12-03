@@ -169,6 +169,8 @@ and runs from a checkout, here with `python3 examples/hello.py`.
   page with `--http`, and features with `--feature`.
 - [Writing an application](library.md): subclass `Player`, declare properties and commands,
   react to events, and write a feature of your own.
+- [Changing the pipeline live](live-changes.md): put elements in and take them out while it
+  plays, and undo and redo the changes.
 - [HTTP API](http.md): the REST and WebSocket API behind the control page.
 - [Measuring performance](perf.md): a real-world recorder measured with GStreamer's own tracers,
   its report, and budgets and baselines in a pytest suite.

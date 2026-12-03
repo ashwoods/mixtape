@@ -33,7 +33,7 @@ It has these parts, each under its own name:
 | In the model | Comes from | Example |
 |--------------|------------|---------|
 | Built-in properties | every player has them | `state`, `position`, `duration`, `ended` |
-| Built-in commands | every player has them | `play`, `pause`, `stop`, `eos`, `seek`, `expose`, `undo`, `redo`, `insert`, `remove`, `replace`, `branch`, `prune` |
+| Built-in commands | every player has them | `play`, `pause`, `stop`, `eos`, `seek`, `expose`, `undo`, `redo`, and [`insert`, `remove`, `replace`, `branch`, `prune`](live-changes.md) |
 | Element properties | the GObject properties of an exposed element | `vol.volume` |
 | Aliases | `prop("vol.volume")` on a `Player` subclass: an element property under a name of your own | `gain` |
 | Computed properties | a method with `@prop`, typed by its return hint | `frames` |

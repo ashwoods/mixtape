@@ -490,7 +490,8 @@ a script. `URL` is a full URL or `[HOST:]PORT`, and `HOST` defaults to `127.0.0.
   one that the server refuses: those before it stay set.
 - `mixtape call URL [NAME [ARG]...]` runs a command and prints its result as JSON, and nothing
   for `null`. Without `NAME` it lists the commands, as `inspect` does, then those that cannot
-  run now, with the reason.
+  run now, with the reason. [Changing the pipeline live](live-changes.md#cli-http) calls
+  `insert` and `undo` this way.
 - `mixtape watch URL` prints what the WebSocket `/api/events` sends, one JSON object per line, as
   [`--events jsonl`](#events-jsonl) does, until the server closes it.
 

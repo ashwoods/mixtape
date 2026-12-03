@@ -18,6 +18,7 @@ nav:
   - Guides:
       - Command line: cli.md
       - Writing an application: library.md
+      - Changing the pipeline live: live-changes.md
       - Measuring performance: perf.md
       - Two pipelines: two-pipelines.md
   - Reference:
@@ -73,6 +74,7 @@ plugins:
           - index.md: what mixtape is, how to install it, a first pipeline
           - concepts.md: the player, its model, its threads, features and tracers, and the interfaces made from the model
           - library.md: subclass `Player`, declare properties and commands, read events, write a `Feature`
+          - live-changes.md: "`insert`, `remove`, `replace`, `branch` and `prune` on a playing pipeline, the history with `undo` and `redo`, what is refused"
           - perf.md: the `perf` feature, recording a run, comparing two runs, budgets in pytest
           - cli.md: "`mixtape run`, `mixtape inspect`, `--set`, `--http`, `--feature`, exit statuses"
           - two-pipelines.md: pipelines that feed each other, in one process or two

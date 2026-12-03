@@ -205,7 +205,7 @@ ended"), `seek` a paused or playing
 pipeline that answers a seeking query, and `undo` and `redo` a change of the player's
 [`history`](reference.md#mixtape.Player.history) to undo or redo ("Nothing to undo"). `insert`,
 `remove`, `replace`, `branch` and `prune` refuse a paused pipeline, and a second change while one
-is under way. The action signals of the elements are always available.
+is under way: [Changing the pipeline live](live-changes.md#refused) has the rest. The action signals of the elements are always available.
 This `Recorder` can finish only after it started:
 
 ```python

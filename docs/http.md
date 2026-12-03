@@ -82,7 +82,7 @@ new pads, links and caps, without a reload. With the `perf` feature (see
 |---|---|
 | `GET /api/model` | the player's `describe()`: its commands, properties and elements, as JSON (see `mixtape inspect --json`), with `unavailable`: the commands that cannot run now, with the reason |
 | `GET /api/graph` | its `graph()`: the elements and the links between them, with their caps |
-| `GET /api/history` | its `history`: `changes`, the property sets and changes to the topology recorded, oldest first, and `position`, how many of them are applied; the commands `undo` and `redo` step through it |
+| `GET /api/history` | its `history`: `changes`, the property sets and changes to the topology recorded, oldest first, and `position`, how many of them are applied; the commands `undo` and `redo` step through it, as [Changing the pipeline live](live-changes.md#history) shows |
 | `POST /api/commands/<name>` | runs a command with the JSON object in the body as its arguments, which is optional, and returns `{"result": ...}` |
 | `GET /api/elements/<element>` | the readable properties of an exposed element, as `{name: value}`; for one that is not exposed, a 404 that says [how to expose it](#expose-an-element) |
 | `PATCH /api/elements/<element>` | sets properties of an element from a JSON `{name: value}`, and returns the new values |

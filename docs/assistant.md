@@ -50,10 +50,10 @@ the pipeline's state or behaviour is either free or waits for your answer on the
 | What the assistant wants | It |
 |---|---|
 | Read: `GET` of the model, the graph, the properties of the player and of an element, and `/openapi.json` | does it |
-| Set properties of an element or of the player, with `PATCH` | does it, and [journals it](#undo) |
+| Set properties of an element or of the player, with `PATCH` | does it, and [records it](#undo) |
 | Run `play`, `pause`, [`expose`](concepts.md#only-named-elements-are-exposed) or [`perf.trial`](#perf-trial) | does it |
 | Run `play` when the stream [ended](concepts.md#the-model) (`ended` is `true`): it plays the stream again from the start, and a `filesink` writes its file again | asks you |
-| Run any other command: `stop`, `eos`, `seek`, those of your player class and those that features add | asks you |
+| Run any other command: `stop`, `eos`, `seek`, [`undo` and `redo`, `insert`, `remove`, `replace`, `branch` and `prune`](live-changes.md), those of your player class and those that features add | asks you |
 | Read the logs | does it |
 | Raise GStreamer's debug level above INFO for a category | asks you |
 | Call any other route of the API | is refused: the tool does not make the call |
@@ -65,8 +65,11 @@ a `play` at the end of the stream; any other command that a feature or your play
 asks.
 
 A property change is not asked about: it can point a `filesink` at another file or lower a
-bitrate. The [undo](#undo) sets properties back. It cannot undo what a command did, or a file
-that was already written.
+bitrate. The [undo](#undo) sets properties back, and takes out the elements it put in. It cannot
+undo what another command did, or a file that was already written.
+
+It can change the pipeline's shape while it plays, with the commands of
+[Changing the pipeline live](live-changes.md), each of which asks first.
 
 ## The `api` tool { #api }
 
@@ -109,7 +112,7 @@ time, so you are asked first. A pattern that covers `GST_TRACER`, which `perf` r
 To find out whether a change makes something better, the assistant runs
 [`perf.trial`](perf.md#trial): it sets the values, measures before, during and after, puts them
 back, and returns what changed and how much the measure moves on its own. It runs without
-asking: it puts the values back unless `keep` is true, and a kept trial is journaled for
+asking: it puts the values back unless `keep` is true, and a kept trial is recorded for
 [undo](#undo). It needs the `perf` feature, as above; without it the command does not exist,
 and the overview says so. It cannot run at the end of the stream ("the stream ended: play it
 again first").
@@ -118,13 +121,17 @@ Stop, on the page, cancels a trial that is running, and the trial puts the value
 
 ## Undo { #undo }
 
-Every property the assistant changes is written to a journal: its path, the value before and the
-value after. A trial that keeps its values (`keep`) is journaled too, with the values it
-replaced. Undo sets each property back to the value it had before, the last change first, and
-empties the journal. A property that cannot be
-set back is reported, and the rest still are.
+Every change the assistant makes, a property it sets or an element it puts in, is recorded in
+the player's [history](live-changes.md#history) with the origin `assistant`: with its path, the
+value before and the value after for a property, or the element for a change of the pipeline. A
+trial that keeps its values (`keep`) is recorded too, one change for each property it set. Undo
+reverts the changes of the assistant, the last first, and removes them from the history: the
+values come back and the elements go. The changes you made stay, and you can undo any of them,
+the assistant's too, with `undo`, one change at a time. A change that cannot be undone is reported with
+its `error`, stays in the history, and the rest are undone still. When you have changed the
+same element since, Undo keeps the assistant's change and reports it as kept.
 
-One journal serves the whole server: a change made in one chat is undone from another.
+The history serves the whole server: a change made in one chat is undone from another.
 
 ## On the page { #the-page }
 

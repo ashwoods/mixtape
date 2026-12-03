@@ -31,6 +31,20 @@ SAMPLES: list[Sample] = [
         "shape",
         literal("lib_shape.py", "DESCRIPTION") + " t. ! ( queue ! fakesink name=extra )",
     ),
+    graph(
+        "live-changes.md",
+        "insert",
+        literal("live_edit.py", "DESCRIPTION").replace(
+            "! fakesink", "! audioamplify name=amp ! fakesink"
+        ),
+    ),
+    # with the branch that live_tee adds while it plays
+    graph(
+        "live-changes.md",
+        "branch",
+        literal("live_tee.py", "DESCRIPTION")
+        + " t. ! queue name=rq ! wavenc name=enc ! filesink name=rec location=/tmp/tap.wav",
+    ),
     graph("library.md", "testcard", literal("testcard.py", "description")),
     graph("library.md", "heartbeat", literal("heartbeat_plugin/heartbeat_demo.py", "description")),
     graph(

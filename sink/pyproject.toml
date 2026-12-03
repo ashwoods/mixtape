@@ -3,6 +3,7 @@ name = "mixtape-sink"
 version = "0.9.1.dev0"  # the same as mixtape's, and the pin of its `sink` extra
 description = "mixtapesink, a GStreamer element that streams a pipeline's video and audio to a browser"
 license = "MIT"
+license-files = ["LICENSE"]  # a copy of the repository's: a package carries its own
 authors = [{ name = "Ashley Camba Garrido", email = "ashwoods@gmail.com" }]
 # GStreamer comes from the system, as for mixtape.
 requires-python = ">=3.12"
@@ -43,4 +44,5 @@ include = [
     "build.rs",
     "src",
     "README.md",
+    "LICENSE",
 ]

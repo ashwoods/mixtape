@@ -26,6 +26,10 @@ The public API, generated from its docstrings. For how to use it, see [Writing a
     options:
       heading_level: 3
 
+::: mixtape.spec.EditsSpec
+    options:
+      heading_level: 3
+
 ::: mixtape.events
 
 ::: mixtape.exceptions

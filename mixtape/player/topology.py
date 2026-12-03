@@ -514,20 +514,7 @@ class Editor:
     async def prune(self, element: str) -> None:
         async with self._editing():
             keys = self._player.element_keys()
-            head = self._element(element, keys)
-            sinks = _sink_pads(head)
-            pad = sinks[0].get_peer() if len(sinks) == 1 else None
-            tee = pad.get_parent() if pad is not None else None
-            if (
-                pad is None
-                or not isinstance(tee, Gst.Element)
-                or _request_template(tee) is None
-                or pad.get_pad_template() is None
-                or pad.get_pad_template().presence != Gst.PadPresence.REQUEST
-            ):
-                raise CommandError(f"{element} is not on a pad of a tee")
-            chain = self._downstream(head, sinks[0], element)
-            self._check_old(chain, keys)
+            head, pad, chain = self._branch_of(element, keys)
             change = PruneChangeSpec(
                 label=f"prune {element}",
                 origin=origin.get(),
@@ -581,6 +568,26 @@ class Editor:
                         _check_tee(tee, chain)
                         await self._attach(tee, change.template, holder, chain, change.tee.pad)
 
+    def edits(self, key: str, keys: dict[str, Gst.Element]) -> list[str]:
+        """The commands that can change the topology at the element of `key`, as far as its
+        pads and links go: `insert` after it, `remove` or `replace` it, `branch` it (a tee),
+        `prune` it (on a pad of a tee). Whether a change can be made now is `refusal()`'s."""
+        element = keys[key]
+        if isinstance(element, Gst.Bin) or not in_plain_bins(element):
+            return []
+        edits = []
+        if any(pad.is_linked() for pad in _src_pads(element)):
+            edits.append("insert")
+        with contextlib.suppress(CommandError):
+            self._placed(key, keys)
+            edits += ["remove", "replace"]
+        if _request_template(element) is not None:
+            edits.append("branch")
+        with contextlib.suppress(CommandError):
+            self._branch_of(key, keys)
+            edits.append("prune")
+        return edits
+
     # -- checks -- #
 
     def _element(self, key: str, keys: dict[str, Gst.Element]) -> Gst.Element:
@@ -628,6 +635,27 @@ class Editor:
         link = _Link(element, sink, src)
         self._check_old([link], keys)
         return link, upstream, downstream
+
+    def _branch_of(
+        self, key: str, keys: dict[str, Gst.Element]
+    ) -> tuple[Gst.Element, Gst.Pad, list[_Link]]:
+        """The element of `key` on a request pad of a tee, that pad, and the chain from the
+        element down to its sink, none of which an alias targets."""
+        head = self._element(key, keys)
+        sinks = _sink_pads(head)
+        pad = sinks[0].get_peer() if len(sinks) == 1 else None
+        tee = pad.get_parent() if pad is not None else None
+        if (
+            pad is None
+            or not isinstance(tee, Gst.Element)
+            or _request_template(tee) is None
+            or pad.get_pad_template() is None
+            or pad.get_pad_template().presence != Gst.PadPresence.REQUEST
+        ):
+            raise CommandError(f"{key} is not on a pad of a tee")
+        chain = self._downstream(head, sinks[0], key)
+        self._check_old(chain, keys)
+        return head, pad, chain
 
     def _downstream(self, head: Gst.Element, sink: Gst.Pad, key: str) -> list[_Link]:
         """The chain from `head` down to a sink, each element fed by the one before only."""

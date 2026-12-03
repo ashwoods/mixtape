@@ -347,6 +347,21 @@ async def test_the_target_of_an_alias_is_not_taken_out(Gst: Any) -> None:
 
 
 @pytest.mark.asyncio
+async def test_the_graph_says_which_edits_each_element_allows(Gst: Any) -> None:
+    description = TEE.replace("! tee", "! videoflip name=flip ! identity name=id ! tee")
+    async with Aliased.from_description(description) as player:
+        edits = {key: node.edits for key, node in player.graph().nodes.items()}
+        assert edits == {
+            "src": ["insert"],
+            "flip": ["insert"],  # the target of an alias stays
+            "id": ["insert", "remove", "replace"],
+            "t": ["insert", "branch"],
+            "q": ["insert", "remove", "replace", "prune"],
+            "sink": [],
+        }
+
+
+@pytest.mark.asyncio
 async def test_a_name_the_bin_has_is_refused(Gst: Any) -> None:
     async with Player.from_description(LIVE) as player:
         reason = "has an element named 'conv' already"

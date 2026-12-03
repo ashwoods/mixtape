@@ -172,6 +172,26 @@ async def test_commands_of_a_late_element(served: Served, Gst: Any) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("served", ["fakesrc ! decodebin name=d"], indirect=True)
+async def test_an_element_that_is_not_exposed_is_exposed_with_the_command(
+    served: Served, Gst: Any
+) -> None:
+    served.player.pipeline.get_by_name("d").add(Gst.ElementFactory.make("identity", "inner"))
+    refused = await served.client.get("/api/elements/inner")
+    assert (refused.status_code, refused.json()) == (
+        404,
+        {
+            "detail": "'inner' is not exposed",
+            "code": "unknown_name",
+            "hint": 'expose it: POST /api/commands/expose {"element": "inner"}',
+        },
+    )
+    exposed = await served.client.post("/api/commands/expose", json={"element": "inner"})
+    assert (exposed.status_code, exposed.json()) == (200, {"result": None})
+    assert (await served.client.get("/api/elements/inner")).json()["sleep-time"] == 0
+
+
+@pytest.mark.asyncio
 async def test_elements_and_properties(served: Served) -> None:
     client = served.client
     assert (await client.get("/api/elements/src")).json()["pattern"] == "smpte"

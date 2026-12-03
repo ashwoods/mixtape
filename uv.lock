@@ -908,6 +908,9 @@ http = [
     { name = "uvicorn" },
     { name = "websockets" },
 ]
+sink = [
+    { name = "mixtape-sink" },
+]
 
 [package.dev-dependencies]
 dev = [
@@ -934,13 +937,14 @@ docs = [
 requires-dist = [
     { name = "fastapi", marker = "extra == 'http'", specifier = ">=0.115" },
     { name = "mixtape", extras = ["http"], marker = "extra == 'assistant'" },
+    { name = "mixtape-sink", marker = "extra == 'sink'", directory = "sink" },
     { name = "pydantic", specifier = ">=2.11" },
     { name = "pydantic-ai-slim", extras = ["anthropic", "openai"], marker = "extra == 'assistant'", specifier = ">=2.77,<3" },
     { name = "typer", specifier = ">=0.29,<0.30" },
     { name = "uvicorn", marker = "extra == 'http'", specifier = ">=0.29" },
     { name = "websockets", marker = "extra == 'http'", specifier = ">=13" },
 ]
-provides-extras = ["http", "assistant"]
+provides-extras = ["http", "assistant", "sink"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -962,6 +966,11 @@ docs = [
     { name = "mkdocs-material", specifier = "==9.8.1" },
     { name = "mkdocstrings", extras = ["python"], specifier = "==1.0.8" },
 ]
+
+[[package]]
+name = "mixtape-sink"
+version = "0.9.1.dev0"
+source = { directory = "sink" }
 
 [[package]]
 name = "mkdocs"

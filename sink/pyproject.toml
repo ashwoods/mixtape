@@ -1,0 +1,46 @@
+[project]
+name = "mixtape-sink"
+version = "0.9.1.dev0"  # the same as mixtape's, and the pin of its `sink` extra
+description = "mixtapesink, a GStreamer element that streams a pipeline's video and audio to a browser"
+license = "MIT"
+authors = [{ name = "Ashley Camba Garrido", email = "ashwoods@gmail.com" }]
+# GStreamer comes from the system, as for mixtape.
+requires-python = ">=3.12"
+dependencies = []
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Rust",
+    "Topic :: Multimedia :: Sound/Audio",
+    "Topic :: Multimedia :: Video",
+    "Typing :: Typed",
+]
+
+[project.urls]
+Homepage = "https://github.com/ashwoods/mixtape"
+Repository = "https://github.com/ashwoods/mixtape"
+Issues = "https://github.com/ashwoods/mixtape/issues"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+# The wheel holds the compiled plugin and is built for one platform (hatch_build.py); the sdist
+# holds what cargo needs to build it.
+[tool.hatch.build.targets.wheel]
+packages = ["mixtape_sink"]
+
+[tool.hatch.build.targets.wheel.hooks.custom]
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "mixtape_sink",
+    "hatch_build.py",
+    "Cargo.toml",
+    "Cargo.lock",
+    "build.rs",
+    "src",
+    "README.md",
+]

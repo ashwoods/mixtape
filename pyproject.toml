@@ -48,6 +48,9 @@ assistant = [
     "mixtape[http]",
     "pydantic-ai-slim[anthropic,openai]>=2.77,<3",
 ]
+# `mixtapesink`, a GStreamer element written in Rust (sink/): a separate package with a wheel per
+# platform, so mixtape itself stays pure Python. Its version is mixtape's, always.
+sink = ["mixtape-sink==0.9.1.dev0"]
 
 [project.scripts]
 mixtape = "mixtape.cli:main"
@@ -99,10 +102,15 @@ build-backend = "hatchling.build"
 packages = ["mixtape"]
 
 [tool.hatch.build.targets.sdist]
-exclude = [".devcontainer", ".github", ".ultimate"]
+exclude = [".devcontainer", ".github", ".ultimate", "sink"]
 
 [tool.uv]
 required-version = ">=0.8"
+
+# Not on PyPI until a release: the lock resolves the extra from the folder (its metadata is
+# static, so uv does not build it, nor run cargo). The dev group does not use the extra.
+[tool.uv.sources]
+mixtape-sink = { path = "sink" }
 
 [tool.pytest.ini_options]
 addopts = "-ra --tb=short"

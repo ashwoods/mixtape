@@ -10,12 +10,13 @@ permissions:
   contents: read
 
 jobs:
-  # `rs` adds the Rust plugins of gst-plugins-rs, so every test runs; `stock` has only
-  # Ubuntu's packages, so the tests that need those plugins must skip, not fail.
+  # `rs` adds the Rust plugins of gst-plugins-rs and builds mixtapesink (sink/), so every test
+  # runs; `stock` has only Ubuntu's packages and no Rust, so the tests that need those plugins
+  # must skip, not fail.
   ubuntu:
     name: Ubuntu 24.04 (${{ matrix.plugins }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
@@ -39,6 +40,27 @@ jobs:
             gstreamer1.0-nice \
             gstreamer1.0-tools
 
+      # mixtapesink is built by scripts/check: Rust with rustfmt and clippy, and the GStreamer
+      # development files, every run, not only when the plugins below are built.
+      - name: Install Rust and the GStreamer development files
+        if: matrix.plugins == 'rs'
+        timeout-minutes: 15
+        run: |
+          scripts/apt-install \
+            libgstreamer1.0-dev \
+            libgstreamer-plugins-base1.0-dev
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+
+      - name: Cache cargo and the sink's build
+        if: matrix.plugins == 'rs'
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            sink/target
+          key: sink-${{ runner.os }}-${{ hashFiles('sink/Cargo.lock') }}
+
       # The perf tracers (queue-levels, buffer-lateness, pad-push-timings) and the WebRTC
       # plugin (webrtcsink, webrtcsrc) are not packaged for Ubuntu: build them once and
       # cache the plugins.
@@ -50,16 +72,12 @@ jobs:
           path: ~/.cache/gst-rs-plugins
           key: gst-rs-plugins-${{ runner.os }}-0.15.4-${{ hashFiles('scripts/build-rs-plugins') }}
 
-      # The dev packages double the download, so they come only with a build.
+      # The bad plugins' dev packages are a big download, so they come only with a build.
       - name: Build GStreamer Rust plugins
         if: matrix.plugins == 'rs' && steps.rs-plugins.outputs.cache-hit != 'true'
         timeout-minutes: 30
         run: |
-          scripts/apt-install \
-            libgstreamer1.0-dev \
-            libgstreamer-plugins-base1.0-dev \
-            libgstreamer-plugins-bad1.0-dev
-          rustup toolchain install stable --profile minimal
+          scripts/apt-install libgstreamer-plugins-bad1.0-dev
           scripts/build-rs-plugins ~/.cache/gst-rs-plugins
 
       - name: Put the Rust plugins on GST_PLUGIN_PATH
@@ -78,10 +96,19 @@ jobs:
         with:
           version: "0.13.7"
 
-      - name: ruff, mypy, pytest
-        timeout-minutes: 20
-        run: scripts/check
+      # With cargo, scripts/check also lints and tests sink/ and builds the plugin for pytest.
+      # The runner image has Rust, but `stock` has no development files for it: it hides cargo,
+      # so the sink's tests skip there.
+      - name: ruff, mypy, cargo, pytest
+        timeout-minutes: 30
+        run: |
+          if [[ "$PLUGINS" = stock ]]; then
+            PATH="$(printf %s "$PATH" | tr ':' '\n' | grep -v '/\.cargo/bin$' | paste -sd: -)"
+            if command -v cargo; then echo "cargo is still on PATH" >&2; exit 1; fi
+          fi
+          scripts/check
         env:
+          PLUGINS: ${{ matrix.plugins }}
           MIXTAPE_PYTHON: /usr/bin/python3
           # a doc sample missing a tool or element fails where all are installed, not skips
           MIXTAPE_REQUIRE_ALL: ${{ matrix.plugins == 'rs' && '1' || '' }}
@@ -92,27 +119,47 @@ jobs:
         env:
           MIXTAPE_PYTHON: /usr/bin/python3
 
-  # Homebrew's gstreamer has the Rust plugins, and its Python has gi.
+      - name: The sink's wheel, installed
+        if: matrix.plugins == 'rs'
+        timeout-minutes: 10
+        run: scripts/sink-wheel-smoke
+        env:
+          MIXTAPE_PYTHON: /usr/bin/python3
+
+  # Homebrew's gstreamer has the Rust plugins and the development files, and its Python has gi.
   macos:
     name: macOS (Homebrew)
     runs-on: macos-15
-    timeout-minutes: 40
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v5
 
       - name: Install GStreamer
         timeout-minutes: 20
         run: |
-          brew install gstreamer libnice-gstreamer
+          brew install gstreamer libnice-gstreamer pkgconf
           gst-inspect-1.0 queue-levels
           gst-inspect-1.0 webrtcsink
+
+      # mixtapesink (sink/), built by scripts/check
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
+
+      - name: Cache cargo and the sink's build
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            sink/target
+          key: sink-${{ runner.os }}-${{ hashFiles('sink/Cargo.lock') }}
 
       - uses: astral-sh/setup-uv@v10.3.3
         with:
           version: "0.13.7"
 
-      - name: ruff, mypy, pytest
-        timeout-minutes: 20
+      - name: ruff, mypy, cargo, pytest
+        timeout-minutes: 30
         run: scripts/check
         env:
           MIXTAPE_REQUIRE_ALL: "1"
@@ -120,3 +167,7 @@ jobs:
       - name: The wheel, installed
         timeout-minutes: 5
         run: MIXTAPE_PYTHON="$(brew --prefix)/bin/python3" scripts/wheel-smoke
+
+      - name: The sink's wheel, installed
+        timeout-minutes: 10
+        run: MIXTAPE_PYTHON="$(brew --prefix)/bin/python3" scripts/sink-wheel-smoke

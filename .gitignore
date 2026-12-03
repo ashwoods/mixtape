@@ -14,5 +14,8 @@ dist/
 .ruff_cache/
 .coverage
 
+# the sink's cargo build
+sink/target/
+
 # mkdocs build
 site/

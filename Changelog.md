@@ -105,6 +105,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the web assets and uPlot are in `mixtape/web/`.
 
 ### Fixed
+- An element that fails its start without posting an error is named in
+  `Could not set the pipeline to playing: f failed` every time: the player waits for the retry
+  GStreamer queues after undoing the change, which fails it again, and lost the name when that
+  retry was slow, as with a tracer on its path.
+- `perf` prints the debug log only in place of GStreamer's default logger: when other code
+  removed that logger first (a Sentry tracer does, and raises the levels for its own), it
+  printed the lines GStreamer would not have. It no longer prints the warning
+  `No value transform to serialize field 'gerror'`, which its `stats` tracer caused on every
+  error message.
 - `mixtape run --http` says why it cannot listen in a sentence, with a hint, for an address
   that is not this machine's, a name that does not resolve and an address family it does not
   support (no IPv6), as it did for a port in use; it was `[Errno 49] Can't assign requested

@@ -37,7 +37,9 @@ def _await_retry(pipeline: Gst.Pipeline, timeout: float) -> None:
     while the change fails: GstBin's undo of the change reset what the failed element returns,
     and the retry fails it again, which names it. Until the retry starts, on a thread pool with
     no signal to wait for, the pipeline has committed its next state and has no newer one
-    (`current_state == next_state`); while it runs, the pipeline is ASYNC."""
+    (`current_state == next_state`); while it runs, the pipeline is ASYNC. A retry that
+    succeeds (an element that fails once) holds the worker until the pipeline prerolls, and a
+    change queued behind it waits as long."""
     deadline = time.monotonic() + timeout
     while pipeline.current_state == pipeline.next_state != Gst.State.VOID_PENDING:
         if time.monotonic() >= deadline:

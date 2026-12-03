@@ -6,6 +6,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## 0.9.1 (unreleased)
 
+### Breaking
+- `undo` and `redo` are built-in commands now, and `history` and `revert` new members of
+  `Player`: a subclass's own command, method or attribute of one of these names replaces the
+  built-in one.
+- The WebSocket and `mixtape run --events jsonl` send a fourth message first, `history`, after
+  `graph`; a client that reads exactly three before the events must read four.
+- The assistant's undo (the chat's `undone` message) lists each change as `{"label"[, "error"]}`,
+  not `{"path", "value"[, "error"]}`.
+
+### Added
+- A history of the player's changes: `Player.history`, a plain-data `HistorySpec` of the
+  property sets recorded, oldest first, each with its `kind` (`set`), `label`, `origin`, `path`,
+  `old` and `new` value, and the `position` up to which they are applied. `Player.set` records a
+  readable property that changed (with `record=False`, it does not); sets of the same path and
+  origin less than 2 s apart merge into one change, and one that goes back to the value before
+  removes it. A new change drops the undone ones, and the oldest go past 100.
+- `undo` and `redo`, built-in commands that step through the history and return the label of
+  the change, such as `"set vol.volume"`. With nothing to undo or redo, they cannot run
+  ("Nothing to undo"); a change that fails stays where it was, with a `CommandError`.
+- `GET /api/history`, a `history` message of the WebSocket and `--events jsonl` whenever the
+  history changes, and the `HistoryChanged` event.
+- `Player.revert(origin)` undoes the applied changes of one origin, the last first, and removes
+  them from the history; `mixtape.player.history.origin` is the context variable that sets the
+  origin of the changes made in its context.
+- A built-in command whose return type is plain JSON has a `result` in its spec and returns it:
+  `undo` and `redo` do, `play` and the other state changes still return nothing.
+
+### Changed
+- The assistant's changes are the history's, with the origin `assistant`: its undo reverts
+  those only, the user's stay, and the user can also undo them one by one. A kept `perf.trial`
+  is one change per property it set; a trial that is not kept, and `mixtape run --set`, are none.
+
 ## 0.9.0 (2026-12-03)
 
 ### Breaking

@@ -17,13 +17,14 @@ from mixtape.interfaces.http import serve
 
 async def talk(url: str) -> None:
     async with websockets.connect(f"{url}/api/events") as ws:
-        # the first three messages: the model, every readable value, the graph
-        for _ in range(3):
+        # the first four messages: the model, every readable value, the graph, the history
+        for _ in range(4):
             message = json.loads(await ws.recv())
             print("first:", message["type"])
             # > first: model
             # > first: values
             # > first: graph
+            # > first: history
 
         await ws.send(json.dumps({"id": 1, "set": {"vol.volume": 0.5}}))
         await ws.send(json.dumps({"id": 2, "command": "no-such-command"}))

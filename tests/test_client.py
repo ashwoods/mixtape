@@ -102,8 +102,8 @@ def test_watch_prints_the_messages_of_the_socket(url: str) -> None:
     process = subprocess.Popen(argv, stdout=subprocess.PIPE, text=True)
     assert process.stdout is not None
     try:
-        messages = [json.loads(process.stdout.readline()) for _ in range(3)]
-        assert [m["type"] for m in messages] == ["model", "values", "graph"]
+        messages = [json.loads(process.stdout.readline()) for _ in range(4)]
+        assert [m["type"] for m in messages] == ["model", "values", "graph", "history"]
         process.send_signal(signal.SIGINT)
         assert process.wait(timeout=5) == 130
     finally:

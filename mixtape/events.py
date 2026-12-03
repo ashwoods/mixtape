@@ -10,7 +10,7 @@ gi.require_version("Gst", "1.0")
 from gi.repository import Gst
 
 from .exceptions import PlayerPipelineError
-from .spec import GraphSpec, PlayerSpec
+from .spec import GraphSpec, HistorySpec, PlayerSpec
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,6 +107,15 @@ class CommandsChanged(Event):
 
     unavailable: dict[str, str]
     """The commands that cannot run now, with the reason"""
+
+
+@dataclass(frozen=True, slots=True)
+class HistoryChanged(Event):
+    """The player's history changed: a change was recorded or merged, undone, redone or
+    reverted."""
+
+    history: HistorySpec
+    """The history as of now, as [`Player.history`][mixtape.Player.history] returns it"""
 
 
 @dataclass(frozen=True, slots=True)

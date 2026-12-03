@@ -391,7 +391,7 @@
         ? `Undid ${list.length - failed.length} of ${list.length} changes`
         : `Undid ${list.length} change${list.length === 1 ? "" : "s"}` }),
       h("ul", { class: "chat-undone" }, list.map((c) => h("li", { class: c.error ? "err" : "" },
-        h("code", { text: c.path }), " → ", h("code", { text: typeof c.value === "string" ? c.value : toJSON(c.value) }),
+        h("code", { text: c.label }),
         c.error ? h("span", { text: ` · ${c.error}` }) : null)))), failed.length ? "err" : "undo");
   }
 

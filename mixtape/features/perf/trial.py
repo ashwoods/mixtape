@@ -20,6 +20,7 @@ from ... import events
 from ...exceptions import CommandError, MixTapeError
 from ...perf import METRICS, Window
 from ...perf.compare import compare
+from ...player.history import origin
 from .record import Recorder
 
 if TYPE_CHECKING:
@@ -158,12 +159,12 @@ async def _revert(player: "Player", applied: dict[str, Any]) -> list[str]:
     """Put the values of `applied` back, the last first, whatever fails: the paths that could
     not be reverted, logged. It runs on cancellation too, inside an anyio cancel scope when
     the app called the trial, which cancels every await that suspends: it relies on
-    `Player.set` setting at once, without suspending."""
+    `Player.set` setting at once, without suspending. The history does not record it."""
     failed: list[str] = []
     while applied:
         path, value = applied.popitem()
         try:
-            await player.set(path, value)
+            await player.set(path, value, record=False)
         except Exception:
             logger.exception("perf.trial could not put %r back to %r", path, value)
             failed.append(path)
@@ -180,7 +181,8 @@ async def run(
     keep: bool,
 ) -> Trial:
     """Run a trial of `values` on `player`: see `Perf.trial`. The logs are read on `worker`,
-    the subjects named by `keys`."""
+    the subjects named by `keys`. The player's history records only the values it keeps, one
+    change per path, with the origin of the caller's context."""
     if not values:
         raise CommandError("No values to try: `set` is empty")
     previous: dict[str, JsonValue] = {}
@@ -201,11 +203,13 @@ async def run(
         return await loop.run_in_executor(worker, recorder.window, keys(player))
 
     applied: dict[str, Any] = {}  # path → the value to put back, in the order applied
+    tried: dict[str, Any] = {}  # path → the value set, as the player reads it back
     try:
         before = await measure(seconds)
         for path, value in values.items():
-            await player.set(path, value)
+            await player.set(path, value, record=False)
             applied[path] = previous[path]
+            tried[path] = player.get(path)
         await _wait(player, stream, settle)
         during = await measure(seconds)
         after = None
@@ -214,6 +218,9 @@ async def run(
                 raise CommandError(f"Could not put back {', '.join(map(repr, failed))}")
             await _wait(player, stream, settle)
             after = await measure(seconds)
+        else:
+            for path, value in tried.items():
+                player._history.record_set(path, previous[path], value, origin.get())
     except Interrupted as exc:
         failed = await _revert(player, applied)
         lost = f"; {', '.join(map(repr, failed))} could not be put back" if failed else ""

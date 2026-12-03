@@ -465,6 +465,23 @@ def args_model(
     return create_model(name, __config__=ARGUMENTS_CONFIG, **fields)
 
 
+_JSON_TYPES = (str, int, float, bool, type(None))
+
+
+def _plain_json(hint: Any) -> bool:
+    """Whether a type hint is made of JSON's own types only: no GObject type."""
+    if hint in _JSON_TYPES:
+        return True
+    origin = typing.get_origin(hint)
+    if origin is Literal:
+        return True
+    if origin is Annotated:
+        return _plain_json(typing.get_args(hint)[0])
+    if origin in (typing.Union, types.UnionType, list, dict):
+        return all(_plain_json(arg) for arg in typing.get_args(hint))
+    return False
+
+
 def _build_command(
     method: Callable[..., Any], name: str, builtin: bool, when: Check | None
 ) -> Command:
@@ -473,8 +490,9 @@ def _build_command(
     returns = hints.get("return", type(None))
     what = method.__qualname__
     result = None
-    # built-ins return Gst values (StateChangeReturn) that are no interface's business
-    if not builtin and returns is not type(None):
+    # built-ins that return Gst values (StateChangeReturn) have no result: no interface's
+    # business
+    if returns is not type(None) and (not builtin or _plain_json(returns)):
         result = _inline_defs(TypeAdapter(returns).json_schema(), f"{what} result")
     spec = CommandSpec(
         name=name,

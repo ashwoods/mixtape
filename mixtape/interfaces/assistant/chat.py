@@ -1,12 +1,12 @@
 """The `/api/assistant/chat` WebSocket: one chat per connection, with its own history. The
-journal of changes is the assistant's, shared by every chat.
+changes it undoes are the assistant's in the player's history, shared by every chat.
 
 Client to server, one JSON object per message:
 
     {"type": "prompt", "text"}                start a turn; refused while one runs
     {"type": "approve", "id", "approved"}     answer an `approval`
     {"type": "cancel"}                        stop the turn: a running command is cancelled
-    {"type": "undo"}                          set back every property the assistant changed
+    {"type": "undo"}                          undo every change the assistant made
     {"type": "reset"}                         forget the history (not while a turn runs)
 
 Server to client:
@@ -21,8 +21,8 @@ Server to client:
     {"type": "cancelled"}                     the turn ended on a `cancel`
     {"type": "error", "detail"}               a bad message, or the model's error, which ends
                                               the turn, not the connection
-    {"type": "undone", "changes": [{"path", "value"[, "error"]}]}
-    {"type": "changes", "count"}              the journal changed
+    {"type": "undone", "changes": [{"label"[, "error"]}]}   the last first
+    {"type": "changes", "count"}              the count of the assistant's changes changed
 
 A disconnect cancels the turn."""
 
@@ -42,6 +42,7 @@ from pydantic_ai import (
 from pydantic_ai.messages import ModelMessage, TextPart, TextPartDelta
 from starlette.websockets import WebSocketDisconnect, WebSocketState
 
+from ...events import EventStream, HistoryChanged
 from ..encoding import encode_json
 from ..http.security import check_headers
 from .agent import USAGE_LIMITS
@@ -93,16 +94,17 @@ class _Chat:
         return self.turn is not None and not self.turn.done()
 
     async def run(self) -> None:
-        journal = self.assistant.journal
-        unsubscribe = journal.subscribe(
-            lambda count: self.send({"type": "changes", "count": count})
-        )
-        self.send({"type": "hello", "model": self.assistant.model, "changes": len(journal)})
+        stream = self.assistant.player.events()  # before the count: nothing falls between
+        count = self.assistant.changes()
+        self.send({"type": "hello", "model": self.assistant.model, "changes": count})
         writer = asyncio.create_task(self._write())
+        counter = asyncio.create_task(self._count(stream, count))
         try:
             await self._receive()
         finally:
-            unsubscribe()
+            stream.close()
+            counter.cancel()
+            await asyncio.gather(counter, return_exceptions=True)
             if self.turn is not None:
                 self.turn.cancel()
                 await asyncio.gather(self.turn, return_exceptions=True)
@@ -113,6 +115,14 @@ class _Chat:
                     await asyncio.wait_for(self.websocket.close(WS_GOING_AWAY), CLOSE_TIMEOUT)
                 except (WebSocketDisconnect, RuntimeError, TimeoutError):
                     pass  # the client left meanwhile
+
+    async def _count(self, stream: EventStream, count: int) -> None:
+        """Send the count of the assistant's changes whenever the history changes it."""
+        async for event in stream:
+            if isinstance(event, HistoryChanged):
+                if (now := self.assistant.changes(event.history)) != count:
+                    count = now
+                    self.send({"type": "changes", "count": count})
 
     async def _write(self) -> None:
         while True:

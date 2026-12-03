@@ -82,6 +82,7 @@ new pads, links and caps, without a reload. With the `perf` feature (see
 |---|---|
 | `GET /api/model` | the player's `describe()`: its commands, properties and elements, as JSON (see `mixtape inspect --json`), with `unavailable`: the commands that cannot run now, with the reason |
 | `GET /api/graph` | its `graph()`: the elements and the links between them, with their caps |
+| `GET /api/history` | its `history`: `changes`, the property sets recorded, oldest first, and `position`, how many of them are applied; the commands `undo` and `redo` step through it |
 | `POST /api/commands/<name>` | runs a command with the JSON object in the body as its arguments, which is optional, and returns `{"result": ...}` |
 | `GET /api/elements/<element>` | the readable properties of an exposed element, as `{name: value}`; for one that is not exposed, a 404 that says [how to expose it](#expose-an-element) |
 | `PATCH /api/elements/<element>` | sets properties of an element from a JSON `{name: value}`, and returns the new values |
@@ -260,7 +261,8 @@ commands and values to set. It sends first what a page needs to draw itself:
 1. `{"type": "model", "model": {...}}`, as `GET /api/model`,
 2. `{"type": "values", "values": {path: value}}`, every readable property,
 3. `{"type": "graph", "graph": {...}}`, as `GET /api/graph`,
-4. and, when the pipeline has already failed, the `error` that stopped it.
+4. `{"type": "history", "history": {...}}`, as `GET /api/history`,
+5. and, when the pipeline has already failed, the `error` that stopped it.
 
 Then come the events, as they happen:
 
@@ -274,6 +276,7 @@ Then come the events, as they happen:
 | `graph` | the pipeline's shape changes | the new `graph` |
 | `model` | the exposed elements change | the new `model`, and the `values` of the elements it adds |
 | `commands` | the commands that [cannot run](library.md#commands-that-cannot-run) change | `unavailable`, `{name: reason}` for each command that cannot run now |
+| `history` | a property set is recorded in the history, or merged into the last change, or a change is undone or redone | the new `history`, as `GET /api/history` |
 
 The client sends `{"id": 1, "command": "play", "args": {}}` to run a command, and
 `{"id": 2, "set": {"vol.volume": 0.5}}` to set properties, which are applied in order. It

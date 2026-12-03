@@ -759,26 +759,29 @@ async def test_handlers_survive_each_other_and_can_be_removed(pipeline, caplog):
 
 NOT_PLAYING = "EOS needs a playing pipeline that is not at its EOS"
 NOT_PAUSED = "Seeking needs a paused or playing pipeline"
+NOTHING = {"undo": "Nothing to undo", "redo": "Nothing to redo"}  # an empty history
 OGG_PUSH = "videotestsrc num-buffers=100 ! theoraenc ! oggmux ! decodebin ! fakesink"
 
 
 @pytest.mark.asyncio
 async def test_the_builtin_commands_that_cannot_run_now(Gst):
     player = Player.from_description("audiotestsrc ! fakesink")
-    assert player.unavailable() == {"eos": NOT_PLAYING, "seek": NOT_PAUSED}  # no loop needed
+    # no loop needed
+    assert player.unavailable() == {"eos": NOT_PLAYING, "seek": NOT_PAUSED, **NOTHING}
     assert player.describe().unavailable == player.unavailable()
     async with player:
         stream = player.events()
         await bounded(player.pause())
-        assert player.unavailable() == {"eos": NOT_PLAYING}
+        assert player.unavailable() == {"eos": NOT_PLAYING, **NOTHING}
         await bounded(player.play())
-        assert player.unavailable() == {}
-        while (await wait_for_event(stream, CommandsChanged)).unavailable:
+        assert player.unavailable() == NOTHING
+        while (await wait_for_event(stream, CommandsChanged)).unavailable != NOTHING:
             pass  # paused, then playing: published as they come
 
     async with Player.from_description(OGG_PUSH) as player:  # an Ogg stream cannot seek paused
         await bounded(player.pause())
-        assert player.unavailable() == {"eos": NOT_PLAYING, "seek": "The pipeline cannot seek"}
+        cannot = {"eos": NOT_PLAYING, "seek": "The pipeline cannot seek", **NOTHING}
+        assert player.unavailable() == cannot
 
 
 @pytest.mark.asyncio

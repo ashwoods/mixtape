@@ -57,9 +57,9 @@ async def message(ws: Any) -> dict[str, Any]:
 
 
 async def snapshot(ws: Any) -> dict[str, dict[str, Any]]:
-    """The model, values and graph a connection opens with, by type."""
-    first = [await message(ws) for _ in range(3)]
-    assert [m["type"] for m in first] == ["model", "values", "graph"]
+    """The model, values, graph and history a connection opens with, by type."""
+    first = [await message(ws) for _ in range(4)]
+    assert [m["type"] for m in first] == ["model", "values", "graph", "history"]
     return {m["type"]: m[m["type"]] for m in first}
 
 
@@ -314,6 +314,38 @@ async def test_two_websockets_both_get_a_property_change(served: Served) -> None
         ]
         assert events[0] == events[1]
         assert events[0]["path"] == "src.pattern" and events[0]["value"] == "ball"
+
+
+@pytest.mark.asyncio
+async def test_the_history_over_rest_and_the_websocket(served: Served) -> None:
+    client = served.client
+    assert (await client.get("/api/history")).json() == {"changes": [], "position": 0}
+    undo = await client.post("/api/commands/undo")
+    assert (undo.status_code, undo.json()["detail"]) == (409, "Nothing to undo")
+    async with websockets.connect(served.ws_url) as ws:
+        assert (await snapshot(ws))["history"] == {"changes": [], "position": 0}
+        await client.patch("/api/elements/q", json={"max-size-buffers": 7})
+        change = {
+            "kind": "set",
+            "label": "set q.max-size-buffers",
+            "origin": None,
+            "path": "q.max-size-buffers",
+            "old": 200,
+            "new": 7,
+        }
+        history = {"changes": [change], "position": 1}
+        assert (await client.get("/api/history")).json() == history
+        assert (await until(ws, lambda m: m["type"] == "history"))[-1]["history"] == history
+
+        undo = await client.post("/api/commands/undo")
+        assert undo.json() == {"result": "set q.max-size-buffers"}
+        assert served.player.get("q.max-size-buffers") == 200
+        message = (await until(ws, lambda m: m["type"] == "history"))[-1]
+        assert message["history"] == {"changes": [change], "position": 0}
+    document = (await client.get("/openapi.json")).json()
+    route = document["paths"]["/api/history"]["get"]
+    assert {"200", "500"} <= set(route["responses"])
+    assert "result" in str(document["paths"]["/api/commands/undo"]["post"]["responses"]["200"])
 
 
 @pytest.mark.asyncio

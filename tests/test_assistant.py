@@ -116,38 +116,42 @@ async def test_a_turn_reads_an_element_sets_a_property_and_undo_sets_it_back(Gst
     async with chatting(player, script) as chat, websockets.connect(chat.ws_url) as ws:
         hello = await message(ws)
         assert hello == {"type": "hello", "model": chat.assistant.model, "changes": 0}
+        await player.set("q.max-size-bytes", 1000)  # the user's own: no undo of the assistant's
         await prompt(ws, "Make the queue smaller")
         turn = await until(ws, of_type("done"))
+        if not any(m["type"] == "changes" for m in turn):  # sent as the history changes
+            turn += await until(ws, of_type("changes"))
+        assert [m for m in turn if m["type"] == "changes"] == [{"type": "changes", "count": 1}]
+        turn = [m for m in turn if m["type"] != "changes"]
         kinds = [m["type"] for m in turn]
-        assert kinds == [
-            "tool_call",
-            "tool_result",
-            "tool_call",
-            "changes",
-            "tool_result",
-            "text",
-            "done",
-        ]
-        read, patch = turn[1], turn[4]
+        assert kinds == ["tool_call", "tool_result", "tool_call", "tool_result", "text", "done"]
+        read, patch = turn[1], turn[3]
         assert turn[0]["args"] == {"method": "GET", "path": "/api/elements/q"}
         assert read["outcome"] == "success"
         assert json.loads(read["content"])["max-size-buffers"] == 200
         assert patch["outcome"] == "success"
-        assert turn[3] == {"type": "changes", "count": 1}
-        assert turn[5]["delta"] == "Set q.max-size-buffers from 200 to 7."
-        assert turn[6]["usage"]["requests"] == 3
+        assert turn[4]["delta"] == "Set q.max-size-buffers from 200 to 7."
+        assert turn[5]["usage"]["requests"] == 3
         assert player.get("q.max-size-buffers") == 7
+        # the origin reaches the app's handling, in a task of its own
+        changes = [(c.path, c.origin) for c in player.history.changes]
+        assert changes == [("q.max-size-bytes", None), ("q.max-size-buffers", "assistant")]
         async with httpx.AsyncClient(base_url=chat.url) as client:
             info = (await client.get("/api/assistant")).json()
         assert info == {"model": chat.assistant.model, "changes": 1}
 
         await ws.send(json.dumps({"type": "undo"}))
         undo = await until(ws, of_type("undone"))
-        assert undo == [
+        if not any(m["type"] == "changes" for m in undo):
+            undo += await until(ws, of_type("changes"))
+        assert sorted(undo, key=lambda m: m["type"]) == [
             {"type": "changes", "count": 0},
-            {"type": "undone", "changes": [{"path": "q.max-size-buffers", "value": 200}]},
+            {"type": "undone", "changes": [{"label": "set q.max-size-buffers"}]},
         ]
         assert player.get("q.max-size-buffers") == 200
+        assert player.get("q.max-size-bytes") == 1000
+        assert [(c.path, c.origin) for c in player.history.changes] == [("q.max-size-bytes", None)]
+        assert player.history.position == 1
         assert player.get("state") == "playing"
 
 

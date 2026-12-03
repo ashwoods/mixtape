@@ -1,25 +1,26 @@
 """The `api` tool's side of the app: which calls it may make, which need the user's approval,
-the call itself, in process, and the journal of the property changes it made, for undo."""
+and the call itself, in process, whose changes the player's history records with the origin
+`assistant`, for its undo."""
 
 import asyncio
-import contextlib
 import json
 import logging
-from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from collections.abc import Callable
 from typing import Any, Literal
 from urllib.parse import unquote
 
 from starlette.types import ASGIApp, Message, Scope
 
-from ...exceptions import MixTapeError
 from ...player import Player
-from ..encoding import jsonable
+from ...player.history import origin
 from ..http.errors import INTERNAL_ERROR
 
 logger = logging.getLogger(__name__)
 
 Method = Literal["GET", "PATCH", "POST"]
+
+ORIGIN = "assistant"
+"""The origin of the changes the assistant's calls make, in the player's history"""
 
 RESULT_CAP = 16_000
 """Characters of a result the model gets; the rest is cut, with a note"""
@@ -143,64 +144,10 @@ async def call_app(app: ASGIApp, method: str, target: str, body: bytes) -> tuple
     return status, b"".join(chunks)
 
 
-@dataclass(frozen=True, slots=True)
-class Change:
-    """A property the assistant changed: its path, the value before and the value after."""
-
-    path: str
-    old: Any
-    new: Any
-
-
-class Journal:
-    """The property changes the assistant made, in order, to undo them. One for all the chats
-    of a server: a change made in one is undone in any."""
-
-    def __init__(self, player: Player) -> None:
-        self.player = player
-        self._changes: list[Change] = []
-        self._listeners: list[Callable[[int], None]] = []
-
-    def __len__(self) -> int:
-        return len(self._changes)
-
-    def subscribe(self, listener: Callable[[int], None]) -> Callable[[], None]:
-        """Call `listener(count)` after every change of the journal; returns the unsubscribe."""
-        self._listeners.append(listener)
-        return lambda: self._listeners.remove(listener)
-
-    def record(self, changes: Iterable[Change]) -> None:
-        if added := [c for c in changes if c.old != c.new]:
-            self._changes += added
-            self._changed()
-
-    def _changed(self) -> None:
-        for listener in tuple(self._listeners):
-            listener(len(self._changes))
-
-    async def undo(self) -> list[dict[str, Any]]:
-        """Set every changed property back, the last change first, and forget them. Returns
-        what it set: `{path, value}`, with `error` for one it could not."""
-        changes, self._changes = self._changes, []
-        undone: list[dict[str, Any]] = []
-        for change in reversed(changes):
-            entry: dict[str, Any] = {"path": change.path, "value": jsonable(change.old)}
-            try:
-                await self.player.set(change.path, change.old)
-            except MixTapeError as exc:
-                entry["error"] = str(exc)
-            undone.append(entry)
-        if changes:
-            self._changed()
-        return undone
-
-
 class Api:
-    """The calls of the `api` tool to the app of `app()`, which journal what they change."""
+    """The calls of the `api` tool to the app of `app()`, with the origin `assistant`."""
 
-    def __init__(self, player: Player, journal: Journal, app: Callable[[], ASGIApp | None]):
-        self.player = player
-        self.journal = journal
+    def __init__(self, app: Callable[[], ASGIApp | None]):
         self._app = app
 
     async def call(self, method: Method, path: str, body: dict[str, Any] | None) -> str:
@@ -208,45 +155,14 @@ class Api:
         JSON for a success, `HTTP status: JSON` for an error, cut at `RESULT_CAP`."""
         if (app := self._app()) is None:
             return "The API is not served yet"
-        route = path.partition("?")[0]
-        before = self._read(self._patched(route, body or {})) if method == "PATCH" else {}
         raw = b"" if method == "GET" else json.dumps(body or {}).encode()
-        status, answer = await call_app(app, method, path, raw)
-        if before:  # set in order until one fails: those before it changed too
-            after = self._read({p: p for p in before})
-            self.journal.record(Change(p, before[p], after[p]) for p in before if p in after)
+        token = origin.set(ORIGIN)  # the app's handling, in tasks of its own, inherits it
         try:
-            result = json.loads(answer)
+            status, answer = await call_app(app, method, path, raw)
+        finally:
+            origin.reset(token)
+        try:
+            text = compact(json.loads(answer))
         except ValueError:
             text = answer.decode("utf-8", "replace")
-        else:
-            text = compact(result)
-            if method == "POST" and status == 200 and _key(route, COMMANDS) == "perf.trial":
-                self._kept(body or {}, result.get("result"))
         return cap(text if 200 <= status < 300 else f"HTTP {status}: {text}")
-
-    def _patched(self, route: str, body: dict[str, Any]) -> dict[str, str]:
-        """The paths of the properties a PATCH of `route` with `body` sets."""
-        if route == "/api/properties":
-            return {name: name for name in body}
-        spec = self.player.describe().elements.get(_key(route, ELEMENTS) or "")
-        if spec is None:
-            return {}
-        return {name: spec.properties[name].path for name in body if name in spec.properties}
-
-    def _read(self, paths: dict[str, str]) -> dict[str, Any]:
-        """`{path: value}` of those of `paths` that can be read."""
-        values: dict[str, Any] = {}
-        for path in paths.values():
-            with contextlib.suppress(MixTapeError):
-                values[path] = self.player.get(path)
-        return values
-
-    def _kept(self, body: dict[str, Any], result: Any) -> None:
-        """Journal what a `perf.trial` that kept its values changed: its `previous` values."""
-        if not body.get("keep") or not isinstance(result, dict) or not result.get("kept"):
-            return
-        previous = result.get("previous")
-        if isinstance(previous, dict):
-            now = self._read({path: path for path in previous})
-            self.journal.record(Change(p, old, now[p]) for p, old in previous.items() if p in now)

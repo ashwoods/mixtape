@@ -457,9 +457,13 @@ def test_events_into_a_reader_that_goes_away() -> None:
 
 
 def test_events_jsonl(capsys: pytest.CaptureFixture[str]) -> None:
-    assert main(["run", "--events", "jsonl", "videotestsrc num-buffers=3 ! fakesink"]) == 0
+    argv = ["run", "--events", "jsonl", "--set", "src.pattern=ball"]
+    assert main([*argv, "videotestsrc name=src num-buffers=3 ! fakesink"]) == 0
     messages = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
-    assert [m["type"] for m in messages[:3]] == ["model", "values", "graph"]
+    assert [m["type"] for m in messages[:4]] == ["model", "values", "graph", "history"]
+    assert messages[1]["values"]["src.pattern"] == "ball"
+    # `--set` is where the player starts, not a change to undo
+    assert messages[3]["history"] == {"changes": [], "position": 0}
     assert {"type": "eos"} in messages
 
 

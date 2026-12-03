@@ -5,9 +5,9 @@ introspection so that clients and tools can import them without GStreamer. `mixt
 builds them from the pipeline's elements and the declarations on `Player` subclasses.
 """
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 
 class _Spec(BaseModel):
@@ -97,3 +97,30 @@ class GraphSpec(_Spec):
     nodes: dict[str, NodeSpec]
     """Every element under the pipeline by key, bins before their children"""
     links: list[LinkSpec]
+
+
+class SetChangeSpec(_Spec):
+    """A property set: `path` went from `old` to `new`."""
+
+    kind: Literal["set"] = "set"
+    label: str
+    """What the change did, in a few words for a person: `set f.caps`"""
+    origin: str | None = None
+    """Who made it, as the `origin` context variable said then: `assistant`, or None"""
+    path: str
+    """The property's path, as it was set: an alias stays one"""
+    old: JsonValue
+    new: JsonValue
+    """The values before and after, as [`Player.get`][mixtape.Player.get] returns them"""
+
+
+ChangeSpec = Annotated[SetChangeSpec, Field(discriminator="kind")]
+"""One change in a player's history, told apart by its `kind`"""
+
+
+class HistorySpec(_Spec):
+    """A player's changes, oldest first, as plain data: `changes[:position]` are applied, the
+    rest are undone and can be redone."""
+
+    changes: list[ChangeSpec] = Field(default_factory=list)
+    position: int = 0

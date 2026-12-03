@@ -30,7 +30,7 @@ async def main() -> None:
         await recorder.play()
         events = recorder.events()
         print(recorder.unavailable())
-        # > {'finish': 'Not recording'}
+        # > {'undo': 'Nothing to undo', 'redo': 'Nothing to redo', 'finish': 'Not recording'}
         try:
             await recorder.invoke("finish")
         except CommandError as exc:
@@ -40,7 +40,7 @@ async def main() -> None:
         async for event in events:
             if isinstance(event, CommandsChanged):
                 print(event.unavailable)
-                # > {}
+                # > {'undo': 'Nothing to undo', 'redo': 'Nothing to redo'}
                 break
 
 

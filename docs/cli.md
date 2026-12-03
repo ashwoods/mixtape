@@ -189,6 +189,8 @@ Commands:
   eos(timeout: number | null = 5)                         Send an EOS event and wait for the EOS message it causes, while playing, for up to `timeout` seconds: a streaming thread that hangs never carries it to the sinks.
   seek(position: number)                                  Seek to a position in seconds, flushing.
   expose(element: string)                                 Expose the elements of the name of `element`, a key or a name, and those of that name that come later: their properties and action signals join the model.
+  undo()                                                  Undo the last change of the history, and return what it was.
+  redo()                                                  Redo the last change undone, and return what it was.
   shout(word: string, times: integer = 2)                 Repeat a word.
 
 Properties:
@@ -568,7 +570,7 @@ $ mixtape get 8047 vol.volum; echo "exit status $?"
 $ mixtape set 8047 vol.volume=11; echo "exit status $?"
 $ mixtape call 8047 pause
 $ mixtape call 8047 eos; echo "exit status $?"
-$ mixtape call 8047 | tail -2
+$ mixtape call 8047 | tail -4
 $ kill -INT $!; wait
 error: unknown property 'vol.volum': did you mean 'vol.volume'?
 exit status 2
@@ -577,7 +579,9 @@ exit status 2
 error: EOS needs a playing pipeline that is not at its EOS
 exit status 1
 Unavailable now:
-  eos  EOS needs a playing pipeline that is not at its EOS
+  eos   EOS needs a playing pipeline that is not at its EOS
+  undo  Nothing to undo
+  redo  Nothing to redo
 ```
 
 A server that cannot be reached, or that does not answer as mixtape does, exits 1:
@@ -627,6 +631,8 @@ Commands:
   eos(timeout: number | null = 5)                         Send an EOS event and wait for the EOS message it causes, while playing, for up to `timeout` seconds: a streaming thread that hangs never carries it to the sinks.
   seek(position: number)                                  Seek to a position in seconds, flushing.
   expose(element: string)                                 Expose the elements of the name of `element`, a key or a name, and those of that name that come later: their properties and action signals join the model.
+  undo()                                                  Undo the last change of the history, and return what it was.
+  redo()                                                  Redo the last change undone, and return what it was.
   leaks.checkpoint()                                      The change in live objects by type since the last checkpoint
   leaks.reset()                                           Forget the live objects counted so far, and go on tracking
 

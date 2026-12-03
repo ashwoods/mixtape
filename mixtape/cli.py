@@ -335,7 +335,8 @@ def run(
         typer.Option(
             "--events",
             show_default=False,
-            help="print the model, the values and the graph, then every event, on stdout: "
+            help="print the model, the values, the graph and the history, then every event, "
+            "on stdout: "
             "jsonl, one JSON object per line, as the WebSocket of --http sends them",
         ),
     ] = None,
@@ -1195,7 +1196,7 @@ async def _play(
         async with player:
             for path, value in assignments:
                 try:
-                    await player.set(path, value)
+                    await player.set(path, value, record=False)  # where it starts: no change
                 except UnknownNameError as exc:
                     if str(exc) == f"Unknown property {path!r}":  # not ambiguous or hidden
                         exc.hint = exc.hint or INSPECT_HINT

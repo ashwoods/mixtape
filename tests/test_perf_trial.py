@@ -67,8 +67,10 @@ def test_a_trial_measures_before_during_and_after_and_reverts() -> None:
         out["during"] = player.get(PATH)
         out["trial"] = (await task).model_dump(mode="json")
         out["after"] = player.get(PATH)
+        out["history"] = player.history.model_dump(mode="json")
     """)
     assert (out["during"], out["after"]) == (7, 200)
+    assert out["history"] == {"changes": [], "position": 0}  # a trial is no change
     trial = out["trial"]
     assert trial["set"] == {"q.max-size-buffers": 7}
     assert trial["previous"] == {"q.max-size-buffers": 200}
@@ -89,8 +91,22 @@ def test_a_kept_trial_leaves_the_change_and_has_no_after() -> None:
         result = await trial(set={PATH: 7}, keep=True)
         out["trial"] = result.model_dump(mode="json")
         out["value"] = player.get(PATH)
+        out["changes"] = player.history.model_dump(mode="json")["changes"]
+        out["undone"] = await player.undo()
+        out["undo"] = player.get(PATH)
     """)
     assert out["value"] == 7
+    assert out["changes"] == [
+        {
+            "kind": "set",
+            "label": "set q.max-size-buffers",
+            "origin": None,
+            "path": "q.max-size-buffers",
+            "old": 200,
+            "new": 7,
+        }
+    ]
+    assert (out["undone"], out["undo"]) == ("set q.max-size-buffers", 200)
     trial = out["trial"]
     assert trial["kept"] is True and trial["drift"] is None
     assert trial["windows"]["after"] is None
@@ -139,22 +155,22 @@ def test_a_cancelled_trial_reverts() -> None:
     assert (out["during"], out["after"], out["cancelled"], out["again"]) == (7, 200, True, False)
 
 
-def test_the_assistant_journals_a_kept_trial_and_its_stop_reverts_a_running_one() -> None:
+def test_the_assistant_owns_a_kept_trial_and_its_stop_reverts_a_running_one() -> None:
     """Through the assistant's `api` tool, which calls the app in process: a cancellation
     reaches the trial through the app's middleware."""
     out = run("""
-        from mixtape.interfaces.assistant.api import Api, Journal
+        from mixtape.interfaces.assistant.api import ORIGIN, Api
         from mixtape.interfaces.http import create_app
 
         app = create_app(player)
-        journal = Journal(player)
-        api = Api(player, journal, lambda: app)
+        api = Api(lambda: app)
         call = "/api/commands/perf.trial"
         body = {"seconds": 0.2, "settle": 0}
 
         await api.call("POST", call, {**body, "set": {PATH: 7}, "keep": True})
-        out["kept"] = (player.get(PATH), len(journal))
-        out["undone"] = await journal.undo()
+        origins = [c.origin for c in player.history.changes]
+        out["kept"] = (player.get(PATH), origins)
+        out["undone"] = await player.revert(ORIGIN)
         out["after_undo"] = player.get(PATH)
 
         task = asyncio.create_task(api.call("POST", call, {**body, "set": {PATH: 9}}))
@@ -167,8 +183,8 @@ def test_the_assistant_journals_a_kept_trial_and_its_stop_reverts_a_running_one(
             out["cancelled"] = True
         out["after"] = player.get(PATH)
     """)
-    assert out["kept"] == [7, 1]
-    assert out["undone"] == [{"path": "q.max-size-buffers", "value": 200}]
+    assert out["kept"] == [7, ["assistant"]]
+    assert out["undone"] == [{"label": "set q.max-size-buffers"}]
     assert out["after_undo"] == 200
     assert (out["during"], out["cancelled"], out["after"]) == (9, True, 200)
 

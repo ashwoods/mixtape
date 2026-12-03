@@ -18,7 +18,7 @@ from mixtape.interfaces.http import serve
 async def watch(url: str) -> None:
     graphs = models = 0
     async with websockets.connect(f"{url}/api/events") as ws:
-        for _ in range(3):  # the model, the values and the graph the connection opens with
+        for _ in range(4):  # the model, the values, the graph and the history it opens with
             message = json.loads(await ws.recv())
             if message["type"] == "graph":
                 nodes = message["graph"]["nodes"]

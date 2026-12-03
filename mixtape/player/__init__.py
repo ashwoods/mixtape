@@ -38,9 +38,10 @@ from ..model import (
     command,
     validation_reasons,
 )
-from ..spec import GraphSpec, PlayerSpec
+from ..spec import GraphSpec, HistorySpec, PlayerSpec
 from .build import ModelBuilder
 from .bus import Bus, MessageCallback
+from .history import History, origin
 from .state import StateMachine
 from .watch import Watcher
 
@@ -129,6 +130,7 @@ class Player:
         self._events = events.Broadcast()
         self._model = ModelBuilder(self, expose_all=expose_all, expose=expose)
         self._watch = Watcher(self, self._model)
+        self._history = History(self)
         self._attached: list[Feature] = []  # in the order they attached
         for alias in self._declarations().props.values():
             self._model.locate(alias.target, exposed=False)  # a typo fails here
@@ -458,6 +460,39 @@ class Player:
         self._model.expose(element)
         self._shape_changed()  # publishes ModelChanged, and its property changes from now
 
+    @command(when=lambda self: self._history.undo_refusal() or True)
+    async def undo(self) -> str:
+        """Undo the last change of the history, and return what it was.
+
+        A change that cannot be undone raises `CommandError` and stays applied."""
+        self.setup()
+        return await self._history.undo()
+
+    @command(when=lambda self: self._history.redo_refusal() or True)
+    async def redo(self) -> str:
+        """Redo the last change undone, and return what it was.
+
+        A change that cannot be redone raises `CommandError` and stays undone."""
+        self.setup()
+        return await self._history.redo()
+
+    @property
+    def history(self) -> HistorySpec:
+        """A snapshot of the changes made to the player, oldest first, as plain data: the
+        property sets that [`set()`][mixtape.Player.set] recorded. `changes[:position]` are
+        applied; the others were undone, and [`redo()`][mixtape.Player.redo] applies them
+        again. A new change drops them, and the oldest go past 100 changes."""
+        return self._history.spec()
+
+    async def revert(self, origin: str) -> list[dict[str, Any]]:
+        """Undo every applied change of `origin` (see `mixtape.player.history.origin`), the
+        last first, and remove them from the history, along with the changes that were undone.
+        A change that cannot be undone stays in the history, applied.
+
+        Returns `{"label": ...}` for each change, with `"error"` for those that failed."""
+        self.setup()
+        return await self._history.revert(origin)
+
     async def send_eos(self, timeout: float | None = None) -> None:
         """Send an EOS event and wait for the EOS message it causes."""
         self.setup()
@@ -528,8 +563,13 @@ class Player:
             raise NotReadableError(f"{path!r} is write-only")
         return codec.read(element.get_property(ps.name))
 
-    async def set(self, path: str, value: Any) -> None:
-        """Validate `value` and set the property. Nothing changes when it is rejected."""
+    async def set(self, path: str, value: Any, *, record: bool = True) -> None:
+        """Validate `value` and set the property. Nothing changes when it is rejected.
+
+        A readable property that changed is recorded in the [`history`][mixtape.Player.history],
+        with the `origin` of the context, unless `record` is False: a set of the same path
+        and origin as the last change, less than 2 s after the set before it, merges into that
+        change, and one that goes back to its value before removes it."""
         self.setup()
         if path in BUILTIN_PROPS or path in self._model.computed:
             raise NotWritableError(f"{path!r} is read-only")
@@ -541,6 +581,8 @@ class Player:
             validated = codec.adapter.validate_python(value)
         except ValidationError as exc:
             raise _invalid(f"value for {path!r}", exc) from exc
+        record = record and bool(flags & GObject.ParamFlags.READABLE)
+        old = codec.read(element.get_property(ps.name)) if record else None
         # GLib reports an out of range value as a warning and leaves the old one
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always", GObject.Warning)
@@ -551,13 +593,16 @@ class Player:
         self._commands_changed()  # a check may read what changed, watched or not
         if problems := [w for w in caught if issubclass(w.category, GObject.Warning)]:
             raise InvalidValueError(f"Invalid value for {path!r}: {problems[0].message}")
+        if record:
+            new = codec.read(element.get_property(ps.name))
+            self._history.record_set(path, old, new, origin.get())
 
     async def invoke(self, name: str, /, **args: Any) -> Any:
         """Call the command `name` with validated `args` and return its result.
 
         Raises [`CommandError`][mixtape.exceptions.CommandError] with the reason when the
-        command's [`when`][mixtape.command] check refuses it. Built-in commands return None,
-        as their specs say."""
+        command's [`when`][mixtape.command] check refuses it. Built-in commands without a
+        `result` in their specs return None."""
         self.setup()
         if (bound := self._model.commands.get(name)) is None:
             hint = hints.command_hint(self.describe().model_dump(mode="json"), name)
@@ -575,7 +620,7 @@ class Player:
                 result = await result
         finally:
             self._commands_changed()  # what it did, or failed to, may change what can run
-        return None if declared.spec.builtin else result
+        return None if declared.spec.builtin and declared.spec.result is None else result
 
     def element_keys(self) -> dict[str, Gst.Element]:
         """Every element of the pipeline tree by its key: its name when no other element has

@@ -6,6 +6,9 @@ Server to client, one JSON object per message:
     {"type": "values", "values": {path: value}}      then every readable property
     {"type": "graph", "graph": {…}}                 then the graph as `/api/graph`, and whenever
                                                      the pipeline's shape changes
+    {"type": "history", "history": {…}}             then the history as `/api/history`, and
+                                                     whenever it changes: a change, an undo, a
+                                                     redo
     {"type": "model", "model", "values"}             the exposed elements changed: `values` has
                                                      the readable properties of the new ones
     {"type": "state", "old", "new", "pending"}       the pipeline's state (`void-pending`)

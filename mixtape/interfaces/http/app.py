@@ -15,7 +15,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 
 from ...exceptions import InvalidValueError, MixTapeError, UnknownNameError
 from ...hints import did_you_mean
-from ...spec import ElementSpec
+from ...spec import ElementSpec, HistorySpec
 from ...perf.metrics import units_script
 from ...player import Player
 from ..encoding import jsonable
@@ -131,6 +131,10 @@ def create_app(
     @app.get("/api/graph", responses=error_responses())
     async def graph() -> JSONResponse:
         return JSONResponse(player.graph().model_dump(mode="json"))
+
+    @app.get("/api/history", response_model=HistorySpec, responses=error_responses())
+    async def history() -> JSONResponse:
+        return JSONResponse(player.history.model_dump(mode="json"))
 
     for command in spec.commands.values():
 
@@ -248,7 +252,7 @@ def create_app(
         error on every page."""
         if assistant is None:
             return JSONResponse({"model": None, "changes": 0})
-        return JSONResponse({"model": assistant.model, "changes": len(assistant.journal)})
+        return JSONResponse({"model": assistant.model, "changes": assistant.changes()})
 
     if assistant is not None:
         from ..assistant.chat import serve_chat

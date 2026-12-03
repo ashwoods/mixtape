@@ -5,7 +5,8 @@
 The agent is a pydanticAI one with two tools: `api` calls the player's HTTP API in process, as
 the page does, and `logs` reads the process's logs. Reading, setting properties, `play`,
 `pause`, `expose` and `perf.trial` run at once; other commands and verbose debug levels wait for the
-user's approval on the page. Its property changes are journaled, to undo them.
+user's approval on the page. The player's history records its changes with the origin
+`assistant`, and its undo reverts those.
 
     assistant = Assistant(player, "anthropic:claude-sonnet-4-5")
     async with serve(player, "127.0.0.1", 8080, assistant=assistant) as listening:
@@ -23,8 +24,9 @@ from starlette.types import ASGIApp
 
 from ...features.perf.reader import RingTail, shared_tail
 from ...player import Player
+from ...spec import HistorySpec
 from .agent import Approve, Deps, build_agent
-from .api import Api, Journal
+from .api import ORIGIN, Api
 from .logs import DebugLevels, LogStore
 
 __all__ = ["Assistant"]
@@ -47,10 +49,9 @@ class Assistant:
         self.agent = build_agent(model)
         self.store = LogStore()
         self.levels = DebugLevels()
-        self.journal = Journal(player)
         self.app: ASGIApp | None = None
         """The app the `api` tool calls: `create_app` sets it"""
-        self.api = Api(player, self.journal, lambda: self.app)
+        self.api = Api(lambda: self.app)
         self._tail = tail
         self._reading: RingTail | None = None
         self._follower: asyncio.Task[None] | None = None
@@ -59,9 +60,17 @@ class Assistant:
         """What the tools of a chat that asks the user with `approve` use."""
         return Deps(self.player, self.api, self.store, self.levels, approve)
 
+    def changes(self, history: HistorySpec | None = None) -> int:
+        """How many applied changes of the player's `history` (now, by default) the assistant
+        made: what its undo reverts."""
+        history = history or self.player.history
+        return sum(c.origin == ORIGIN for c in history.changes[: history.position])
+
     async def undo(self) -> list[dict[str, Any]]:
-        """Set back every property the assistant changed, the last first (see `Journal.undo`)."""
-        return await self.journal.undo()
+        """Undo every applied change the assistant made, the last first, and remove them from
+        the history (see [`Player.revert`][mixtape.Player.revert]): `{label}` for each, with
+        `error` for one it could not undo."""
+        return await self.player.revert(ORIGIN)
 
     async def start(self) -> None:
         """Keep the logs from now on. On the player's loop, once it is set up."""

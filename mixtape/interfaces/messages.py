@@ -1,5 +1,6 @@
 """The JSON messages of a player's events, which the `/api/events` WebSocket sends and
-`mixtape run --events jsonl` prints: a snapshot of the model, the values and the graph, then
+`mixtape run --events jsonl` prints: a snapshot of the model, the values, the graph and the
+history, then
 one message per event. Their shapes are listed in `interfaces.http.ws`. This needs no http
 extra. The messages become JSON text with `encoding.encode_json`."""
 
@@ -49,6 +50,8 @@ def encode_event(event: events.Event) -> dict[str, Any] | None:
             return {"type": "graph", "graph": graph.model_dump(mode="json")}
         case events.ModelChanged(model=model):
             return {"type": "model", "model": model.model_dump(mode="json")}
+        case events.HistoryChanged(history=history):
+            return {"type": "history", "history": history.model_dump(mode="json")}
     return None  # Message
 
 
@@ -61,14 +64,15 @@ class EventEncoder:
         self._known: set[str] = set()  # the elements whose values the subscriber has
 
     def snapshot(self) -> list[dict[str, Any]]:
-        """The model, the values and the graph, and the error that stopped the pipeline, if
-        any: a page may load after it."""
+        """The model, the values, the graph and the history, and the error that stopped the
+        pipeline, if any: a page may load after it."""
         model = self.player.describe()
         self._known = set(model.elements)
         messages: list[dict[str, Any]] = [
             {"type": "model", "model": model.model_dump(mode="json")},
             {"type": "values", "values": all_values(self.player)},
             {"type": "graph", "graph": self.player.graph().model_dump(mode="json")},
+            {"type": "history", "history": self.player.history.model_dump(mode="json")},
         ]
         error = self.player.error
         if error is not None and (message := encode_event(events.ElementError(error))) is not None:

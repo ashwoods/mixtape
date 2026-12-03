@@ -54,6 +54,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   aliases, are refused with nothing changed; so is any change while the pipeline is paused or
   changes state, or while another runs. `revert` keeps a change applied when a later change of
   another origin names one of its elements.
+- `mixtapesink`, a GStreamer element written in Rust, to watch a pipeline in the browser: end a
+  branch with `... ! mixtapesink`. It has request pads `video` and `audio`, read-only
+  properties `viewers` and `encoder`, and an action signal `connect`. It encodes H.264
+  (VideoToolbox, else `x264enc` or `openh264enc`, whichever is installed) or JPEG, and Opus,
+  only while someone watches, and it paces to the pipeline clock, so a file plays in real time.
+  mixtape ships no encoder: `x264enc` is GPL, from gst-plugins-ugly.
+- The optional package `mixtape-sink`, which holds the element, and the extra `sink` that
+  installs it (`pip install "mixtape[sink]"`): wheels for macOS arm64 (Homebrew's GStreamer)
+  and Linux x86_64 and aarch64 (glibc 2.39 or newer), and a source package built with cargo
+  elsewhere. mixtape loads it with no `GST_PLUGIN_PATH`; only `gst-launch-1.0` and
+  `gst-inspect-1.0` need it, set to `mixtape_sink.plugin_dir()`.
+- `WS /api/streams/{element}?video=h264|jpeg|none&audio=0|1`, the stream of a `mixtapesink` as
+  binary messages (a config, video and audio), with the same `Host` and `Origin` checks as the
+  other routes.
+- A Preview strip under the graph of the control page, with a live tile for each `mixtapesink`
+  and an unmute control. WebCodecs needs a secure context: over plain `http` at the address of
+  another machine the page shows JPEG with no audio.
+- `mixtape run` warns `mixtapesink 'x' has no viewer without --http: its stream is dropped`,
+  once for all the sinks of a pipeline.
 
 ### Changed
 - The assistant's changes are the history's, with the origin `assistant`: its undo reverts

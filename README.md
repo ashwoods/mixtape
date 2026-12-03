@@ -27,6 +27,8 @@ and prototyping.
 * A declarative model of a player's commands and properties, and of its elements'.
 * Auto-generated `cmdline` (`mixtape run`, `mixtape inspect`) and `http` (a control page and
   a REST and WebSocket API) interfaces, started from a pipeline description.
+* Watch a pipeline in the browser: `mixtapesink`, an optional element (`mixtape[sink]`), shows
+  its video and audio on the control page, live.
 * Pluggable features: `leaks`, `tracers` and `perf` are built in, and `gst:NAME` makes any
   GStreamer tracer one.
 

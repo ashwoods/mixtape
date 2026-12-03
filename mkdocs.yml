@@ -20,6 +20,7 @@ nav:
       - Writing an application: library.md
       - Changing the pipeline live: live-changes.md
       - Measuring performance: perf.md
+      - Watch in the browser: preview.md
       - Two pipelines: two-pipelines.md
   - Reference:
       - HTTP API: http.md
@@ -78,7 +79,8 @@ plugins:
           - perf.md: the `perf` feature, recording a run, comparing two runs, budgets in pytest
           - cli.md: "`mixtape run`, `mixtape inspect`, `--set`, `--http`, `--feature`, exit statuses"
           - two-pipelines.md: pipelines that feed each other, in one process or two
-          - http.md: the REST and WebSocket endpoints, the control page, serving from your own code
+          - preview.md: "watch a pipeline's video and audio in the browser with `mixtapesink`: install, `--http`, several sinks, reading the stream from a program, secure context, no authentication"
+          - http.md: the REST and WebSocket endpoints, the stream of a `mixtapesink`, the control page, serving from your own code
           - assistant.md: "`mixtape run --http PORT --assistant MODEL`: the chat with an LLM on the control page, its tools, what it asks before it does, undo, loopback only"
           - reference.md: "`Player`, `Feature`, `prop`, `command`, the events, the exceptions"
           - features.md: the options of `leaks`, `perf`, `tracers` and `gst:NAME`, and what each adds to the model

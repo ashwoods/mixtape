@@ -32,7 +32,7 @@ It has these parts, each under its own name:
 
 | In the model | Comes from | Example |
 |--------------|------------|---------|
-| Built-in properties | every player has them | `state`, `position`, `duration` |
+| Built-in properties | every player has them | `state`, `position`, `duration`, `ended` |
 | Built-in commands | every player has them | `play`, `pause`, `stop`, `eos`, `seek`, `expose` |
 | Element properties | the GObject properties of an exposed element | `vol.volume` |
 | Aliases | `prop("vol.volume")` on a `Player` subclass: an element property under a name of your own | `gain` |
@@ -43,6 +43,11 @@ It has these parts, each under its own name:
 
 [Writing an application](library.md#subclass-player) declares each of the middle four, and
 [Action signals are commands](cli.md#action-signals-are-commands) shows an element's.
+
+`ended` is `true` once the stream reached its EOS, and `false` again when it starts anew: a
+flushing `seek`, a change down to READY or NULL, an error, or `play`, which at the EOS plays the
+stream again from the start. It is read-only, and it is published as a `PropertyChanged` event
+(with no element) each time it changes. The `Eos` event is still sent when the stream ends.
 
 A command can say when it can run. `@command(when=check)` takes a function of the player that
 returns `True`, or the reason the command cannot run now. The player keeps the map of the ones

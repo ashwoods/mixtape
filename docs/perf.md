@@ -347,8 +347,9 @@ When the pipeline stops playing, the trial fails with `The trial stopped, ` and 
 command error (409 in the HTTP API). A value that cannot be put back is named in that error and logged. With
 `keep`, the values stay: `previous` has the ones to set back.
 
-Only one trial runs at a time, and it refuses to start when the pipeline is not playing or
-another trial is running. Until then the command is [unavailable](library.md#commands-that-cannot-run)
+Only one trial runs at a time, and it refuses to start when the pipeline is not playing, when
+the stream ended ("the stream ended: play it again first"; `play` at the end plays it again) or
+when another trial is running. Until then the command is [unavailable](library.md#commands-that-cannot-run)
 with that reason, so the page disables it and `mixtape call` lists it. A trial that has nothing
 to try (`set` empty) or a property that does not exist or cannot be read is refused before
 anything changes:

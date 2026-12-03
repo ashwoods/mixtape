@@ -10,8 +10,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `mixtape.events.Error` and `mixtape.events.Warning` are now `ElementError` and
   `ElementWarning`, as they shadowed Python's builtins. The old names are gone, with no alias;
   the `error` and `warning` messages of the WebSocket and `--events jsonl` are unchanged.
+- `play()` at the EOS plays the stream again from the start, through READY, as `play_until_eos()`
+  did; it was a no-op. Every source starts again, live ones too, and a `filesink` opens its file
+  again and writes it from the start.
 
 ### Added
+- `ended`, a built-in read-only property (`bool`, `Player.ended`): whether the stream reached
+  its EOS and has not started again since (a flushing `seek`, a change down to READY or NULL,
+  an error, or a `play` at the EOS starts it again). It is in `GET /api/properties`, the
+  WebSocket's `values`, `mixtape get PORT ended` and the properties of `mixtape inspect`, and
+  it is published as a `PropertyChanged` event, a `property` message, with the path `ended`
+  and no element, whenever it changes. The `Eos` event and the `eos` message are unchanged.
 - `mixtape run --http PORT --assistant MODEL` adds a chat to the control page: a pydanticAI
   agent (`anthropic:claude-sonnet-4-5`, `openai:gpt-5`, with the provider's key in the
   environment; the `assistant` extra) with two tools, `api`, which calls the HTTP API, and
@@ -84,6 +93,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reaching into the player's private names.
 
 ### Changed
+- The control page's state reads "ended" at the EOS, also after a reload, and the tooltip of
+  Play says "Play again from the start"; the separate EOS tag is gone.
+- `eos` at the EOS is refused with `The stream already ended`; the old message stays for a
+  pipeline that is not playing. `perf.trial` is unavailable at the EOS (`the stream ended: play
+  it again first`).
+- The assistant sees `ended` in its overview, and asks the user before a `play` at the EOS.
+- `mixtape run --http` prints `End of stream: still serving, Play starts it again` on stderr at
+  the EOS, not after the stop of a Ctrl-C or `--timeout`.
+- `GET /api/assistant`, the page's, answers 200 with `{"model": null, "changes": 0}` on a server
+  without an assistant, not a 404, which a browser logs as an error on every page.
 - The result of a command is encoded with pydantic's `to_jsonable_python`, not FastAPI's
   `jsonable_encoder`, as the `command.result` schema says. A `timedelta` is an ISO 8601 duration
   (`"PT1.5S"`) and a `Decimal` a string. A command that returns an object pydantic cannot

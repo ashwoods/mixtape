@@ -50,7 +50,10 @@ waits it ends, a pending `play()` or `play_until_eos()`, with a `PlayerSetStateE
 
 [`await player.play_until_eos()`](reference.md#mixtape.Player.play_until_eos) plays and returns
 on the next EOS. The pipeline is still playing
-then; calling it again plays the stream again, from READY:
+then, and [`player.ended`](reference.md#mixtape.Player.ended) is `True`. `play()` at the EOS plays
+the stream again from the start: the pipeline goes through READY, so every source starts again,
+live ones too, and a `filesink` opens its file again and writes it from the start.
+`play_until_eos()` does the same, so calling it again plays the stream again:
 
 ```python
 --8<-- "examples/lib_until_eos.py:until_eos"
@@ -197,7 +200,8 @@ differs from the last one. For a condition that it cannot see, such as a timer, 
 another thread `player.call_soon_threadsafe(player.update_commands)`.
 
 The built-in commands use it. `play`, `pause` and `stop` cannot run while a state change is
-stuck. `eos` needs a playing pipeline that is not at its EOS, and `seek` a paused or playing
+stuck. `eos` needs a playing pipeline that is not at its EOS (at it, it says "The stream already
+ended"), and `seek` a paused or playing
 pipeline that answers a seeking query. The action signals of the elements are always available.
 This `Recorder` can finish only after it started:
 
@@ -271,10 +275,10 @@ ends when the player is torn down, or when you call its `close()`.
 | Event | Fields | Published when |
 |-------|--------|----------------|
 | [`StateChanged`](reference.md#mixtape.events.StateChanged) | `old`, `new`, `pending` | the pipeline itself changed state |
-| [`Eos`](reference.md#mixtape.events.Eos) | | the stream ended |
+| [`Eos`](reference.md#mixtape.events.Eos) | | the stream ended; the `ended` property changed to `True` just before, as a `PropertyChanged` |
 | [`ElementError`](reference.md#mixtape.events.ElementError) | `error` | the pipeline failed; the player set it to NULL already, or waited `state_timeout` and is stuck |
 | [`ElementWarning`](reference.md#mixtape.events.ElementWarning) | `source`, `message`, `debug` | an element posted a warning |
-| [`PropertyChanged`](reference.md#mixtape.events.PropertyChanged) | `path`, `element`, `property`, `value` | an exposed element's property changed, on any thread, or a computed property was notified |
+| [`PropertyChanged`](reference.md#mixtape.events.PropertyChanged) | `path`, `element`, `property`, `value` | an exposed element's property changed, on any thread, a computed property was notified, or the built-in `ended` changed (`element` and `property` are `None`) |
 | [`Position`](reference.md#mixtape.events.Position) | `position`, `duration` | either changed, in seconds; only for `events(position=True)` |
 | [`GraphChanged`](reference.md#mixtape.events.GraphChanged) | `graph` | the pipeline's elements, pads, links or caps changed |
 | [`ModelChanged`](reference.md#mixtape.events.ModelChanged) | `model` | the exposed elements or their keys changed |
@@ -440,7 +444,7 @@ $ uv pip install ./examples/heartbeat_plugin
 $ mixtape inspect --feature heartbeat,interval=0.5 "videotestsrc ! fakesink" | grep heartbeat
 Features: heartbeat
   heartbeat.reset()                                       Start counting again
-  heartbeat.beats  r-  integer                    = 0       Beats since the player was set up
+  heartbeat.beats  r-  integer                    = 0        Beats since the player was set up
 ```
 
 The same package gives the feature to `mixtape run`, with `--http` for the control page: `beats`

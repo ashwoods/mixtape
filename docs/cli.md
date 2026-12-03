@@ -184,7 +184,7 @@ Demo
 
 Commands:
   pause()                                                 Pause the pipeline.
-  play()                                                  Play the pipeline.
+  play()                                                  Play the pipeline, from the start again when it is at its EOS.
   stop(eos: boolean = false, timeout: number | null = 5)  Set the pipeline to NULL, after an EOS when `eos` and it is playing.
   eos(timeout: number | null = 5)                         Send an EOS event and wait for the EOS message it causes, while playing, for up to `timeout` seconds: a streaming thread that hangs never carries it to the sinks.
   seek(position: number)                                  Seek to a position in seconds, flushing.
@@ -192,10 +192,11 @@ Commands:
   shout(word: string, times: integer = 2)                 Repeat a word.
 
 Properties:
-  state     r-  null|ready|paused|playing  = null                Pipeline state
-  position  r-  number                     = null                Playback position in seconds
-  duration  r-  number                     = null                Duration in seconds
-  gain      rw  number 0..10               = 1     → vol.volume  Output level, 1 is unchanged
+  state     r-  null|ready|paused|playing  = null                 Pipeline state
+  position  r-  number                     = null                 Playback position in seconds
+  duration  r-  number                     = null                 Duration in seconds
+  ended     r-  boolean                    = false                Whether the stream reached its end (EOS)
+  gain      rw  number 0..10               = 1      → vol.volume  Output level, 1 is unchanged
 
 vol (volume) — Volume
   qos                rw  boolean       = false    Handle Quality-of-Service events
@@ -368,6 +369,7 @@ press Ctrl-C. It needs the `http` extra (`uv pip install 'mixtape[http]'`):
 ```console
 $ mixtape run --http 8047 examples/demo.py:Demo
 Serving on http://127.0.0.1:8047
+End of stream: still serving, Play starts it again
 ```
 
 Open that address for the control page, which is generated from the model: the transport
@@ -378,9 +380,13 @@ another address. Behind a reverse proxy or a Tailscale name, `--allow-host NAME`
 not authentication) lets the server accept that name in the `Host` header: see
 [Security](http.md#allow-host).
 
-An EOS or a pipeline error does not end `mixtape run --http`: errors are printed, and the page
-can play again. The first Ctrl-C sends an EOS, stops, and exits 0, and `--timeout` does the same
-and exits 124. A port that is taken exits 1: see [Troubleshooting](troubleshooting.md#port-in-use).
+A pipeline error does not end `mixtape run --http`: it is printed, and the page can play again.
+Nor does an EOS: the stream of the `Demo` above is 100 buffers, which end at once, and the
+server prints the notice on stderr and serves on. The [`ended` property](concepts.md#the-model)
+is `true` then, the page's state reads "ended", and Play plays the stream again from the start.
+The first Ctrl-C sends an EOS, stops, and exits 0, and `--timeout` does the same and exits 124,
+with no such notice. A port that is taken exits 1: see
+[Troubleshooting](troubleshooting.md#port-in-use).
 
 ### Wait until it listens { #http-ready }
 
@@ -450,7 +456,8 @@ Without `--json` the same error is `error: unknown property 'src.patern': did yo
 `--events jsonl` prints one JSON object per line on stdout, in the shapes that the WebSocket
 `/api/events` of the [HTTP API](http.md#events-the-websocket) sends. First come the model, the
 values and the graph, before the pipeline plays and after `--set`, so the values are the ones it
-starts with. Then comes every event, up to the final `eos` and `state` lines. The `graph`,
+starts with. Then comes every event, up to the `eos` and the `state` and `ended` lines that
+stop it. The `graph`,
 `state`, `position` and `commands` lines are not the same in every run (a second `graph`, with
 the negotiated caps, comes in some runs only), so this keeps the lines that are, and the value
 that `--set` gave. The player waits while its stdout is not read, so a consumer that
@@ -502,11 +509,16 @@ $ until [ -s /tmp/ready ] || ! kill -0 $!; do sleep 0.2; done
 $ mixtape get 8047 vol.volume
 $ mixtape set 8047 vol.volume=0.5 vol.mute:=true
 $ mixtape get 8047 vol.volume vol.mute
+$ mixtape get 8047 ended
 $ kill -INT $!; wait
 1.0
 vol.volume = 0.5
 vol.mute = true
+false
 ```
+
+The last `get` reads the built-in `ended`, which is `true` once the stream reached its EOS: see
+[the model](concepts.md#the-model).
 
 A command's result is JSON, so a string has its quotes, where `get` prints it as it is. The
 `shout` command of the `Demo` player takes `word` as a string and `times` as a JSON number:
@@ -610,7 +622,7 @@ Features: leaks
 
 Commands:
   pause()                                                 Pause the pipeline.
-  play()                                                  Play the pipeline.
+  play()                                                  Play the pipeline, from the start again when it is at its EOS.
   stop(eos: boolean = false, timeout: number | null = 5)  Set the pipeline to NULL, after an EOS when `eos` and it is playing.
   eos(timeout: number | null = 5)                         Send an EOS event and wait for the EOS message it causes, while playing, for up to `timeout` seconds: a streaming thread that hangs never carries it to the sinks.
   seek(position: number)                                  Seek to a position in seconds, flushing.
@@ -619,10 +631,11 @@ Commands:
   leaks.reset()                                           Forget the live objects counted so far, and go on tracking
 
 Properties:
-  state        r-  null|ready|paused|playing  = null    Pipeline state
-  position     r-  number                     = null    Playback position in seconds
-  duration     r-  number                     = null    Duration in seconds
-  leaks.alive  r-  object                     = {}      Objects created since tracking started and not yet freed, by type
+  state        r-  null|ready|paused|playing  = null     Pipeline state
+  position     r-  number                     = null     Playback position in seconds
+  duration     r-  number                     = null     Duration in seconds
+  ended        r-  boolean                    = false    Whether the stream reached its end (EOS)
+  leaks.alive  r-  object                     = {}       Objects created since tracking started and not yet freed, by type
 ```
 
 `leaks.checkpoint` returns what changed since its last call, and `leaks.reset` starts counting

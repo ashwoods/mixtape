@@ -71,7 +71,7 @@ async def main() -> None:
         print("commands:", ", ".join(sorted(spec.commands)))
         # > commands: eos, expose, pause, play, seek, show, stop
         print("properties:", ", ".join(sorted(spec.properties)))
-        # > properties: duration, frames, pattern, position, state
+        # > properties: duration, ended, frames, pattern, position, state
         print("pattern:", card.get("pattern"))
         # > pattern: smpte
 

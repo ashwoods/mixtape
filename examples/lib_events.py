@@ -26,8 +26,8 @@ async def main() -> None:
         moving = False
         async for event in events:
             match event:
-                case PropertyChanged(path=path, value=value):
-                    print(f"{path} = {value}")
+                case PropertyChanged(path="src.pattern", value=value):  # not `ended`'s
+                    print(f"src.pattern = {value}")
                     # > src.pattern = ball
                 case StateChanged(new=state) if state.value_nick == "playing":
                     print("playing")

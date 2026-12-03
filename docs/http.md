@@ -31,9 +31,11 @@ flowchart LR
 ```console
 $ mixtape run --http 8047 examples/demo.py:Demo
 Serving on http://127.0.0.1:8047
+End of stream: still serving, Play starts it again
 ```
 
-What ends it, and what happens on an EOS, an error or Ctrl-C, is on the
+What ends it, and what happens on an EOS (the `Demo`'s stream ends at once, as the second line
+says), an error or Ctrl-C, is on the
 [command line](cli.md#the-http-option) page.
 
 To control a player that `mixtape run --http` serves from a shell or a script without `curl`,
@@ -54,7 +56,9 @@ alone; in a terminal of yours you would start it once, as above. They use the ad
 
 - At the top, the player's name and state, the transport (play, pause, stop and an EOS), the
   position and whether the page is connected. The transport buttons, the seek bar and the *Run*
-  button of a command are disabled while the command cannot run, with the reason.
+  button of a command are disabled while the command cannot run, with the reason. When the
+  stream reaches its EOS the state reads "ended", also after a reload, and Play's tooltip says
+  "Play again from the start": it plays the stream again.
 - The pipeline graph: the elements and the links between them, drawn dashed when the element is
   not exposed. Click an element to jump to its properties and hover a link for its caps. An
   element that is not exposed is a button: hover it for *Expose*, and a click exposes it and
@@ -81,7 +85,7 @@ new pads, links and caps, without a reload. With the `perf` feature (see
 | `POST /api/commands/<name>` | runs a command with the JSON object in the body as its arguments, which is optional, and returns `{"result": ...}` |
 | `GET /api/elements/<element>` | the readable properties of an exposed element, as `{name: value}`; for one that is not exposed, a 404 that says [how to expose it](#expose-an-element) |
 | `PATCH /api/elements/<element>` | sets properties of an element from a JSON `{name: value}`, and returns the new values |
-| `GET /api/properties` | the readable properties of the player: the built-ins, its aliases and those of its features |
+| `GET /api/properties` | the readable properties of the player: the built-ins (`state`, `position`, `duration` and `ended`), its aliases and those of its features |
 | `PATCH /api/properties` | sets some of them |
 | `GET /docs` | the OpenAPI documentation, generated from the model |
 | `GET /openapi.json` | the OpenAPI schema it is made from |
@@ -104,7 +108,7 @@ $ curl -s 127.0.0.1:8047/api/properties; echo; kill -INT $!
 {"name":"Player","features":[],"commands":{"pause":{"name":"pause","description":"Pause the pipeline.","param
 {"pipeline":"pipeline0","nodes":{"audiotestsrc0":{"name":"audiotestsrc0","factory":"audiotestsrc","parent":null,"bin":false,"exposed":false},"vol":{"name":"vol","factory":"volume","parent":null,"bin":false,"exposed":true},"sink":{"name":"sink","factory":"fakesink","parent":null,"bin":false,"exposed":true}},"links":[{"source":"audiotestsrc0","source_pad":"src","sink":"vol","sink_pad":"sink","caps":"audio/x-raw, format=(string)S16LE, layout=(string)interleaved, rate=(int)44100, channels=(int)1"},{"source":"vol","source_pad":"src","sink":"sink","sink_pad":"sink","caps":"audio/x-raw, format=(string)S16LE, layout=(string)interleaved, rate=(int)44100, channels=(int)1"}]}
 {"qos":false,"mute":false,"volume":0.25,"volume-full-range":0.25}
-{"state":"playing","position":0.52,"duration":null}
+{"state":"playing","position":0.52,"duration":null,"ended":false}
 ```
 
 Elements are keyed as `mixtape inspect` shows them: by their name, or by their dotted path
@@ -184,7 +188,7 @@ name it is `did you mean 'a' or 'b'?` with the close names. The status says whos
 |---|---|
 | 404 | an unknown element, property or command name, or an element that is not [exposed](#expose-an-element) |
 | 422 | a value that does not fit the property or the arguments of a command, a body that is not a JSON object, or a read-only property |
-| 409 | a command that cannot do what was asked now, such as an EOS while the pipeline is not playing, or that [cannot run](library.md#commands-that-cannot-run) |
+| 409 | a command that cannot do what was asked now, such as an EOS while the pipeline is not playing or after the stream ended ("The stream already ended"), or that [cannot run](library.md#commands-that-cannot-run) |
 | 500 | the pipeline failed: `detail` has the element and its message |
 | 403 | the `Host` or `Origin` of the request is refused (see [Security](#security)) |
 
@@ -245,7 +249,7 @@ $ until curl -sf 127.0.0.1:8047/api/model > /dev/null; do sleep 0.2; done
 $ curl -s -X POST 127.0.0.1:8047/api/commands/play -w ' %{http_code}\n'
 $ curl -s 127.0.0.1:8047/api/properties -w ' %{http_code}\n'; kill -INT $!
 {"detail":"filesrc0: Resource not found.","code":"pipeline_error","hint":null} 500
-{"state":"null","position":null,"duration":null} 200
+{"state":"null","position":null,"duration":null,"ended":false} 200
 ```
 
 ## Events: the WebSocket
@@ -263,9 +267,9 @@ Then come the events, as they happen:
 | `type` | When | Fields |
 |---|---|---|
 | `state` | the pipeline changes state | `old`, `new`, `pending` |
-| `property` | a property changes, from anywhere | `path`, `element`, `property`, `value` (`null` for one that is computed) |
+| `property` | a property changes, from anywhere; the built-in `ended` too, when the stream reaches its EOS (`true`) and when it starts again (`false`) | `path`, `element`, `property`, `value` (`null` for one that is computed; `element` and `property` are `null` for `ended`) |
 | `position` | once on connecting, then when the position or the duration changes, read four times a second | `position`, `duration` in seconds |
-| `eos` | the stream ended | |
+| `eos` | the stream ended, just after the `property` message that sets `ended` to `true` | |
 | `error`, `warning` | a message on the bus | `source`, `message`, `debug` |
 | `graph` | the pipeline's shape changes | the new `graph` |
 | `model` | the exposed elements change | the new `model`, and the `values` of the elements it adds |
@@ -354,7 +358,7 @@ $ curl -s -H "Host: evil.example" 127.0.0.1:8047/api/properties -w ' %{http_code
 $ curl -s -H "Origin: http://127.0.0.1:8047" 127.0.0.1:8047/api/properties -w ' %{http_code}\n'; kill -INT $!
 {"detail":"Origin 'http://evil.example' does not match Host '127.0.0.1:8047'","code":"forbidden","hint":null} 403
 {"detail":"Host 'evil.example' is not allowed","code":"forbidden","hint":null} 403
-{"state":"playing","position":0.51,"duration":null} 200
+{"state":"playing","position":0.51,"duration":null,"ended":false} 200
 ```
 
 ### A name of your own: `--allow-host` { #allow-host }
@@ -374,7 +378,7 @@ $ mixtape run --http 8047 --allow-host box.example "videotestsrc is-live=true ! 
 $ until curl -sf 127.0.0.1:8047/api/model > /dev/null; do sleep 0.2; done
 $ curl -s -H "Host: box.example" 127.0.0.1:8047/api/properties -w ' %{http_code}\n'
 $ curl -s -H "Host: other.example" 127.0.0.1:8047/api/properties -w ' %{http_code}\n'; kill -INT $!
-{"state":"playing","position":0.51,"duration":null} 200
+{"state":"playing","position":0.51,"duration":null,"ended":false} 200
 {"detail":"Host 'other.example' is not allowed","code":"forbidden","hint":null} 403
 ```
 

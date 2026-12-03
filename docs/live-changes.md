@@ -203,16 +203,17 @@ the elements that are taken out.
   goes on. The EOS does not go further, as the pipeline is not at its end, except where the
   elements taken out end in a sink: a pruned branch's sink gets it.
 
-An `insert` of a chain that does not accept the caps that flow now, when upstream can produce
-some that it accepts, holds the data back until upstream switches to them. If upstream has not
-switched within `edit_timeout`, the insert is undone and refused, and the pipeline is as it was.
+When what the pad links to after a change does not accept the caps that flow now, but upstream
+can produce some that it accepts, the data is held back until upstream switches to them. If
+upstream has not switched within `edit_timeout`, the change is put back and refused, and the
+pipeline is as it was.
 
 Both wait for up to [`Player.edit_timeout`](reference.md#mixtape.Player.edit_timeout) seconds,
 5 by default. An `insert` that finds no pause in that time is refused ("No pause in the data
 within 5 s") and changes nothing. Elements that do not drain in that time are switched out
 anyway, with a warning in the log, once their last pad pauses; if it does not pause within the
-time either, the change is refused ("did not drain or pause within 5 s") and the pipeline is as
-it was. A subclass sets `edit_timeout` as a class attribute.
+time either, the change is refused ("did not drain or pause within 5 s"), but the elements were
+sent an EOS and may no longer pass data. A subclass sets `edit_timeout` as a class attribute.
 
 ## History: undo and redo { #history }
 

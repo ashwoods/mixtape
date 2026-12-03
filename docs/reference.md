@@ -16,6 +16,16 @@ The public API, generated from its docstrings. For how to use it, see [Writing a
     options:
       heading_level: 3
 
+## History
+
+::: mixtape.player.history.origin
+    options:
+      heading_level: 3
+
+::: mixtape.spec.HistorySpec
+    options:
+      heading_level: 3
+
 ::: mixtape.events
 
 ::: mixtape.exceptions

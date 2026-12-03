@@ -47,7 +47,7 @@
   const newBtn = h("button", { class: "link", type: "button", text: "New chat", title: "Start a new conversation" });
   const closeBtn = h("button", { class: "x", type: "button", title: "Close", "aria-label": "Close the assistant", text: "×" });
   const undoCount = h("span", { class: "chat-undo-n" });
-  const undoBtn = h("button", { class: "btn chat-undo-btn", type: "button", title: "Set back every property the assistant changed" },
+  const undoBtn = h("button", { class: "btn chat-undo-btn", type: "button", title: "Undo every change the assistant made" },
     icon(UNDO), "Undo all");
   const undoBar = h("div", { class: "chat-undo", hidden: true }, undoCount, undoBtn);
   const offline = h("div", { class: "chat-offline", hidden: true, text: "Connecting to the assistant…" });
@@ -147,7 +147,7 @@
       h("div", { class: "chat-examples" }, EXAMPLES.map((text) =>
         h("button", { class: "chat-example", type: "button", text,
           onclick: () => { input.value = text; grow(); input.focus(); } }))),
-      h("p", { class: "chat-fine", text: "Stopping, seeking or verbose logs wait for your approval. Undo sets back every property it changed." })));
+      h("p", { class: "chat-fine", text: "Stopping, seeking or verbose logs wait for your approval. Undo takes back every change it made." })));
   }
 
   function addUser(text) {

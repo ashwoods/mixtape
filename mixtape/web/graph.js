@@ -261,7 +261,7 @@ function renderGraph() {
   const allBtn = sec.querySelector(".gall");
   allBtn.hidden = !foldable.some((k) => !inside.get(k)[1]);
   allBtn.setAttribute("aria-pressed", String(foldable.every(isOpen)));
-  const clickable = !!graph.reveal && (!!pipe || Object.values(nodes).some((n) => n.exposed));
+  const clickable = !!graph.reveal && (!!pipe || !!graph.expose || Object.values(nodes).some((n) => n.exposed));
   const capsHint = g.links.length ? `hover a link for its caps${graph.measures ? " and flow" : ""}` : "";
   sec.querySelector(".ghint").textContent = clickable
     ? `Click an element for its properties${capsHint && ` · ${capsHint}`}`
@@ -276,7 +276,9 @@ function renderGraph() {
       style: `left:${x}px;top:${y}px;width:${b.w}px;height:${b.h}px` },
       h("div", { class: "gbh" }, fold,
         n.exposed && graph.reveal ? h("button", { class: "gname", text: n.name, title: `Go to ${b.key || n.name}`,
-          onclick: () => graph.reveal(b.key || n.name) }) : h("span", { class: "gname", text: n.name }),
+          onclick: () => graph.reveal(b.key || n.name) })
+        : graph.expose && b.key ? h("button", { class: "gname hidden", text: n.name, title: `Expose ${b.key} for its properties`,
+          onclick: () => graph.expose(b.key) }) : h("span", { class: "gname", text: n.name }),
         fl ? h("span", { class: "gf", text: fl }) : null));
   }
 
@@ -298,9 +300,12 @@ function renderGraph() {
       node = h("div", { class: "gn folded", "data-key": b.key, style },
         h("button", { class: "ggo", "aria-expanded": "false", title: `${title}\nUnfold`, onclick: unfold },
           h("span", { class: "gfold", "aria-hidden": "true" }), label, more));
+    } else if (graph.expose) {
+      node = h("div", { class: "gn hidden", "data-key": b.key, style },
+        h("button", { class: "ggo", title: `${title}\nNot exposed: expose it for its properties`, onclick: () => graph.expose(b.key) },
+          label, h("span", { class: "gx", text: "Expose" })));
     } else {
-      const why = graph.reveal && !n.exposed ? "\nNot exposed: give it a name= or run with --expose-all" : "";
-      node = h("div", { class: "gn" + (n.exposed ? " exposed" : ""), "data-key": b.key, title: title + why, style }, label);
+      node = h("div", { class: "gn" + (n.exposed ? " exposed" : ""), "data-key": b.key, title, style }, label);
     }
     if (graph.measures) graph.measures.node(node, sub, b.count ? within(b.key) : [b.key]);
     return node;

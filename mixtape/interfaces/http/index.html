@@ -766,6 +766,7 @@ function onMessage(m) {
     case "model":  // first on a connection, and when the exposed elements change
       applyModel(m.model);
       for (const [p, v] of Object.entries(m.values || {})) setValue(p, v);
+      if (exposing && Object.hasOwn(m.model.elements, exposing)) { revealSection(exposing); exposing = null; }
       break;
     case "commands": unavailable = m.unavailable; updateCommands(); break;
     case "graph": applyGraph(m.graph); break;
@@ -1092,6 +1093,16 @@ let graphText = null;
 graph.frame = (g) => (model && Object.hasOwn(model.elements, g.pipeline)
   ? { name: g.pipeline, factory: model.elements[g.pipeline].factory, exposed: true } : null);
 graph.reveal = (key) => revealSection(key);
+let exposing = null;  // the key to reveal once the model that exposes it comes
+graph.expose = async (key) => {
+  exposing = key;
+  try {
+    await request({ command: "expose", args: { element: key } });
+  } catch (e) {
+    exposing = null;
+    replyNotice("expose", errText(e));
+  }
+};
 graph.rendered = () => markGraph();
 
 /** Draw the graph the server sends: on connecting, and whenever the pipeline's shape changes. */
@@ -1274,7 +1285,7 @@ function buildSide(m) {
   const main = document.getElementById("main");
   for (const node of sideNodes) node.remove();
   cmdRows = new Map();
-  const commands = Object.values(m.commands).filter((c) => !(c.builtin && ["play", "pause", "stop", "eos", "seek"].includes(c.name)));
+  const commands = Object.values(m.commands).filter((c) => !(c.builtin && ["play", "pause", "stop", "eos", "seek", "expose"].includes(c.name)));
   const ownProps = Object.values(m.properties).filter((p) => !p.builtin && p.path !== PERF_SUMMARY);
   const start = allRows.length;
   const nodes = [];

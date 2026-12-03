@@ -21,6 +21,7 @@ from websockets.typing import Origin
 from mixtape import Player
 from mixtape.interfaces.http import serve
 from mixtape.player import ensure_init
+from tests.doc_samples import SCRUBBED
 
 FIND = (
     "from mixtape.player import ensure_init; ensure_init(); "
@@ -238,6 +239,8 @@ def run_cli(*args: str) -> subprocess.CompletedProcess[str]:
         capture_output=True,
         text=True,
         timeout=60,
+        # Debug output and tracers another test of the process set would print to stderr.
+        env={k: v for k, v in os.environ.items() if k not in SCRUBBED},
     )
 
 

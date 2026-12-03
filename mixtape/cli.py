@@ -1210,6 +1210,7 @@ async def _play(
             if timeout is not None:
                 timer = loop.call_later(timeout, expire)
             if http is None:
+                _warn_unwatched_sinks(player)
                 await player.play_until_eos()
                 if timer is not None:  # it came first: the teardown is not the timeout's
                     timer.cancel()
@@ -1282,6 +1283,31 @@ async def _play(
     return EXIT_TIMEOUT if timed_out else 0
 
 
+def _warn(code: str, message: str) -> None:
+    """Print `warning: message`, or with `--json` one line `{"warning": {"code", "message"}}`."""
+    if _as_json:
+        _print_json({"warning": {"code": code, "message": message}}, err=True)
+    else:
+        print(f"warning: {message}", file=sys.stderr)
+
+
+def _warn_unwatched_sinks(player: Player) -> None:
+    """Warn once when the pipeline has a `mixtapesink`: only `--http` can watch it."""
+    keys = [
+        repr(key)
+        for key, element in player.element_keys().items()
+        if (factory := element.get_factory()) is not None and factory.get_name() == "mixtapesink"
+    ]
+    if keys:
+        names = ", ".join(keys)
+        _warn(
+            "no_viewer",
+            f"mixtapesink {names} has no viewer without --http: its stream is dropped"
+            if len(keys) == 1
+            else f"mixtapesinks {names} have no viewer without --http: their streams are dropped",
+        )
+
+
 async def _print_events(encoder: EventEncoder, stream: EventStream) -> None:
     """Print the events of `stream` until it ends, as JSON lines in the shapes of the
     WebSocket's messages."""
@@ -1316,14 +1342,11 @@ async def _serving(
     from .interfaces.http.security import is_loopback
 
     if not is_loopback(host):
-        warning = (
+        _warn(
+            "unauthenticated",
             f"serving on {host} without authentication: anyone who can reach it "
-            "can control the player"
+            "can control the player",
         )
-        if _as_json:
-            _print_json({"warning": {"code": "unauthenticated", "message": warning}}, err=True)
-        else:
-            print(f"warning: {warning}", file=sys.stderr)
     log_level = ("warning", "info", "debug")[min(verbose, 2)]
     async with serve(
         player, host, port, allowed_hosts=allowed_hosts, log_level=log_level, assistant=assistant

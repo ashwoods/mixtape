@@ -22,6 +22,7 @@ from ..encoding import jsonable
 from ..values import read_values, set_values
 from .errors import INTERNAL_ERROR, describe_error, error_responses
 from .security import allowed_host_names, check_headers, is_loopback
+from .streams import serve_stream
 from .ws import serve_events
 
 if TYPE_CHECKING:  # the assistant extra's, imported only when there is one
@@ -244,6 +245,11 @@ def create_app(
     @app.websocket("/api/events")
     async def events(websocket: WebSocket) -> None:
         await serve_events(websocket, player, loopback=loopback, allowed_hosts=allowed)
+
+    # `:path`: an element's key can have a slash. Not in the schema, as the other WebSockets
+    @app.websocket("/api/streams/{el:path}")
+    async def streams(websocket: WebSocket, el: str) -> None:
+        await serve_stream(websocket, player, el, loopback=loopback, allowed_hosts=allowed)
 
     @app.get("/api/assistant", include_in_schema=False)
     async def assistant_info() -> JSONResponse:

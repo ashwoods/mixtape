@@ -76,9 +76,9 @@ alone; in a terminal of yours you would start it once, as above. They use the ad
 - A section for each exposed element, with a control for each of its properties: a switch, a
   number with a slider where the property has a range, a choice for an enum. They follow the
   pipeline live.
-- On the right, a form for each command, but the seven that edit the graph (`insert`, `remove`,
-  `replace`, `branch`, `prune`, `undo` and `redo`), which are on the graph, and the properties of the player: the aliases of your
-  class (`gain`) and those of its features.
+- On the right, a form for each command but the seven on the graph (`insert`, `remove`,
+  `replace`, `branch`, `prune`, `undo` and `redo`), and the properties of the player: the
+  aliases of your class (`gain`) and those of its features.
 - `/` filters the properties, and "Modified" shows those that differ from their default.
 
 The graph and the element sections follow the pipeline as it changes, a `decodebin`'s elements,
@@ -131,7 +131,9 @@ shows it.
 The `edits` of a node are the [topology commands](live-changes.md#commands) that its pads and
 links allow on it: the `vol` can have a chain put after it, be taken out or be replaced, and the
 source only a chain after it, as it has no input to relink. The page draws its edit controls from
-them. A paused pipeline refuses all of them the same, which `unavailable` in the model says.
+them. A paused pipeline refuses all of them the same, which `unavailable` in the model says,
+and a change can still be refused for the caps: a `remove` of an encoder whose neighbours have
+no caps in common.
 
 ### Expose an element { #expose-an-element }
 

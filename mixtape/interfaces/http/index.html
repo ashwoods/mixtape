@@ -1155,6 +1155,7 @@ let flashKeys = null;  // the elements a change just put in, to flash on the gra
 graph.why = (command) => (editing ? "A change is under way" : unavailable[command] || null);
 graph.edit = (command, target, control) => {
   if (command === "remove" || command === "prune") {
+    closeEditor();
     runEdit(command, { element: target.key }, target.key, control).catch((e) => replyNotice(command, errText(e)));
   } else {
     openEditor(command, target, control);

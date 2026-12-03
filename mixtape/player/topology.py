@@ -571,7 +571,8 @@ class Editor:
     def edits(self, key: str, keys: dict[str, Gst.Element]) -> list[str]:
         """The commands that can change the topology at the element of `key`, as far as its
         pads and links go: `insert` after it, `remove` or `replace` it, `branch` it (a tee),
-        `prune` it (on a pad of a tee). Whether a change can be made now is `refusal()`'s."""
+        `prune` it (on a pad of a tee). Whether a change can be made now is `refusal()`'s.
+        A bin has none, though the commands take some: an insert after its ghost pad."""
         element = keys[key]
         if isinstance(element, Gst.Bin) or not in_plain_bins(element):
             return []
@@ -580,6 +581,7 @@ class Editor:
             edits.append("insert")
         with contextlib.suppress(CommandError):
             self._placed(key, keys)
+            # not whether its neighbours link without it: caps queries up the whole stream
             edits += ["remove", "replace"]
         if _request_template(element) is not None:
             edits.append("branch")
@@ -659,9 +661,9 @@ class Editor:
 
     def _downstream(self, head: Gst.Element, sink: Gst.Pad, key: str) -> list[_Link]:
         """The chain from `head` down to a sink, each element fed by the one before only."""
-        chain = []
+        chain: list[_Link] = []
         element = head
-        while True:
+        while element not in [link.element for link in chain]:  # a loop leads nowhere
             srcs = _src_pads(element)
             if not srcs and _is_sink(element):
                 chain.append(_Link(element, sink, None))
@@ -672,6 +674,7 @@ class Editor:
                 raise CommandError(f"{key} does not lead to a sink in a chain of elements")
             chain.append(_Link(element, sink, srcs[0]))
             element, sink = following, peer
+        raise CommandError(f"{key} does not lead to a sink in a chain of elements")
 
     def _check_old(self, chain: list[_Link], keys: dict[str, Gst.Element]) -> None:
         """Refuse to take out an element an alias of the player's class targets."""

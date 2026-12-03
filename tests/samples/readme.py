@@ -6,7 +6,8 @@ PAGE = "README.md"
 
 SAMPLES: list[Sample] = [
     not_run(PAGE, "install", "^brew install gstreamer    # macOS", "installs system packages"),
-    not_run(PAGE, "pip", "pip install 'mixtape[http]'", "installs packages; the tests run in one"),
+    not_run(PAGE, "uv", "^uv venv", "creates a venv and installs packages; the tests run in one"),
+    not_run(PAGE, "pip", "^python3 -m venv", "creates a venv and installs packages"),
     not_run(PAGE, "clone", "git clone", "clones the repository the tests run in, and installs it"),
     run(PAGE, "first-run", 'mixtape run "videotestsrc num-buffers=60', exact=True),
     not_run(PAGE, "http-perf", "mixtape run --http 8047 --feature perf", "opens a video window"),

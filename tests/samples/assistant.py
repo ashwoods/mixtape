@@ -8,8 +8,8 @@ PAGE = "assistant.md"
 SAMPLES: list[Sample] = [
     not_run(
         PAGE,
-        "pip",
-        "pip install 'mixtape[assistant]'",
+        "uv",
+        "uv pip install 'mixtape[assistant]'",
         "installs packages; the tests run in a venv that has them",
     ),
     not_run(

@@ -16,7 +16,9 @@ $ python3 -c 'import gi; gi.require_version("Gst", "1.0"); \
 ```
 
 Homebrew's Python is `$(brew --prefix)/bin/python3` and Ubuntu's and Debian's is `/usr/bin/python3`. Then
-`python3 -m venv --system-site-packages .venv`. [Install](index.md#install) has the steps.
+`uv venv --system-site-packages --python` with that Python, or
+`python3 -m venv --system-site-packages .venv`. `uv tool install` and `uvx` cannot do this: their
+venvs do not see the system's packages. [Install](index.md#install) has the steps.
 
 ## error: mixtape needs PyGObject and GStreamer 1.0 from the system Python: see https://shashi.to/mixtape/troubleshooting/ { #mixtape-needs-pygobject }
 

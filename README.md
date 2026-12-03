@@ -66,15 +66,24 @@ $ sudo apt install python3-gi python3-gst-1.0 python3-venv gstreamer1.0-tools \
     gstreamer1.0-plugins-base gstreamer1.0-plugins-good    # Debian/Ubuntu
 ```
 
-Make a venv from a Python that has the bindings: `python3 -c 'import gi; gi.require_version("Gst", "1.0"); from gi.repository import Gst; Gst.IteratorError'` must succeed
+Make a venv with [uv] from a Python that has the bindings: `python3 -c 'import gi; gi.require_version("Gst", "1.0"); from gi.repository import Gst; Gst.IteratorError'` must succeed
 (Homebrew's is `$(brew --prefix)/bin/python3`, Ubuntu's and Debian's is `/usr/bin/python3`).
 `--system-site-packages` lets the venv see them, and the `http` extra adds the control page.
+`uv tool install` and `uvx` cannot run mixtape: their venvs do not see the system's packages.
 
 ### From PyPI
 
 ```console
-$ python3 -m venv --system-site-packages .venv && . .venv/bin/activate
-$ pip install 'mixtape[http]'
+$ uv venv --system-site-packages --python "$(brew --prefix)/bin/python3"    # macOS
+$ uv venv --system-site-packages --python /usr/bin/python3    # Debian/Ubuntu
+$ . .venv/bin/activate
+$ uv pip install 'mixtape[http]'
+```
+
+With pip instead, from the Python that has the bindings:
+
+```console
+$ python3 -m venv --system-site-packages .venv && . .venv/bin/activate && pip install 'mixtape[http]'
 ```
 
 ### From a source checkout
@@ -87,8 +96,10 @@ run them:
 ```console
 $ git clone https://github.com/ashwoods/mixtape
 $ cd mixtape
-$ python3 -m venv --system-site-packages .venv && . .venv/bin/activate
-$ pip install -e '.[http]'
+$ uv venv --system-site-packages --python "$(brew --prefix)/bin/python3"    # macOS
+$ uv venv --system-site-packages --python /usr/bin/python3    # Debian/Ubuntu
+$ . .venv/bin/activate
+$ uv pip install -e '.[http]'
 ```
 
 ## Quick start

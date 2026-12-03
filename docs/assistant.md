@@ -9,7 +9,7 @@ It needs the `assistant` extra, which brings the [`http` extra](http.md) with it
 for the model's provider in the environment:
 
 ```console
-$ pip install 'mixtape[assistant]'
+$ uv pip install 'mixtape[assistant]'
 ```
 
 ## Start it { #start }

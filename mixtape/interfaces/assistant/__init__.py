@@ -1,6 +1,6 @@
 """A chat on the control page with an LLM about the running pipeline: `mixtape run --http PORT
 --assistant MODEL`. Importing this needs the `assistant` extra:
-`pip install 'mixtape[assistant]'`.
+`uv pip install 'mixtape[assistant]'`.
 
 The agent is a pydanticAI one with two tools: `api` calls the player's HTTP API in process, as
 the page does, and `logs` reads the process's logs. Reading, setting properties, `play`,

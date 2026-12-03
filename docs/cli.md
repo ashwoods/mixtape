@@ -363,7 +363,7 @@ exit status 2
 ## A control page: `--http` { #the-http-option }
 
 `--http [HOST:]PORT` serves the player over HTTP in the same process and plays it, until you
-press Ctrl-C. It needs the `http` extra (`pip install 'mixtape[http]'`):
+press Ctrl-C. It needs the `http` extra (`uv pip install 'mixtape[http]'`):
 
 ```console
 $ mixtape run --http 8047 examples/demo.py:Demo
@@ -406,7 +406,7 @@ the one you chose) with [`mixtape get`, `set`, `call` and `watch`](#client).
 `--assistant MODEL` adds to the control page a chat with an LLM that reads the running pipeline,
 measures a change with [`perf.trial`](perf.md#trial) and sets properties, and asks you before it
 does anything else. It needs `--http` on a loopback address, the `assistant` extra
-(`pip install 'mixtape[assistant]'`) and the API key of the model's provider in the environment.
+(`uv pip install 'mixtape[assistant]'`) and the API key of the model's provider in the environment.
 Without `--http`, on another address, or with `--allow-host`, `mixtape run` exits 2. The
 [assistant](assistant.md) page has what it may do, how it is refused, and what the provider
 receives. Its help text:

@@ -5,7 +5,7 @@ from tests.doc_samples import Sample, not_run, prints, run
 PAGE = "http.md"
 
 SAMPLES: list[Sample] = [
-    not_run(PAGE, "pip", "pip install 'mixtape[http]'", "installs packages; the tests run in one"),
+    not_run(PAGE, "uv", "uv pip install 'mixtape[http]'", "installs packages"),
     run(
         PAGE,
         "serve",

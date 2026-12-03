@@ -367,7 +367,7 @@ def run(
         try:
             importlib.import_module("mixtape.interfaces.http")  # needs the extra
         except ImportError:
-            _fail("--http needs the http extra", "missing_extra", "pip install 'mixtape[http]'")
+            _fail("--http needs the http extra", "missing_extra", _install("http"))
             return EXIT_USAGE
     if assistant_model is not None and not _assistant_usable(http):
         return EXIT_USAGE
@@ -402,6 +402,11 @@ LOOPBACK = (
 )
 
 
+def _install(extra: str) -> str:
+    """The hint of a missing extra: the command that installs it, with uv and with pip."""
+    return f"uv pip install 'mixtape[{extra}]', or pip install 'mixtape[{extra}]'"
+
+
 def _assistant_usable(http: HttpAddress | None) -> bool:
     """Whether `--assistant` can run with `--http`: on a loopback address, with its extra.
     Prints why not."""
@@ -415,11 +420,7 @@ def _assistant_usable(http: HttpAddress | None) -> bool:
     try:
         importlib.import_module("mixtape.interfaces.assistant")
     except ImportError:
-        _fail(
-            "--assistant needs the assistant extra",
-            "missing_extra",
-            "pip install 'mixtape[assistant]'",
-        )
+        _fail("--assistant needs the assistant extra", "missing_extra", _install("assistant"))
         return False
     return True
 
@@ -737,7 +738,7 @@ def client_watch(
     try:
         importlib.import_module("websockets")
     except ImportError:
-        _fail("watch needs the http extra", "missing_extra", "pip install 'mixtape[http]'")
+        _fail("watch needs the http extra", "missing_extra", _install("http"))
         return EXIT_USAGE
     try:
         asyncio.run(watch(url, _write_line))

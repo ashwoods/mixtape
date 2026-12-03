@@ -8,7 +8,7 @@ for any pipeline or [player class](library.md). No threads are involved: the ser
 player's own asyncio loop.
 
 ```console
-$ pip install 'mixtape[http]'
+$ uv pip install 'mixtape[http]'
 ```
 
 ## Serve a player

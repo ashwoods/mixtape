@@ -4,7 +4,7 @@ from tests.doc_samples import Sample, not_run, output, prints, run
 
 PAGE = "library.md"
 
-# What `pip install ./examples/heartbeat_plugin` leaves for `mixtape.features` to find: a
+# What `uv pip install ./examples/heartbeat_plugin` leaves for `mixtape.features` to find: a
 # *.dist-info folder with the entry points of the package's pyproject.toml, in a folder on
 # PYTHONPATH.
 ENTRY_POINTS = (
@@ -77,7 +77,7 @@ SAMPLES: list[Sample] = [
         "heartbeat",
         "examples/heartbeat_plugin/heartbeat_demo.py",
     ),
-    not_run(PAGE, "pip-heartbeat", "pip install ./examples/heartbeat_plugin", "installs a package"),
+    not_run(PAGE, "install-heartbeat", "uv pip install ./examples/heartbeat", "installs a package"),
     not_run(
         PAGE,
         "inspect-heartbeat",

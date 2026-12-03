@@ -433,7 +433,7 @@ heartbeat`, `features=["heartbeat"]` and `mixtape inspect --help` know it. This 
 Install it into the environment that has mixtape:
 
 ```console
-$ pip install ./examples/heartbeat_plugin
+$ uv pip install ./examples/heartbeat_plugin
 ```
 
 ```console

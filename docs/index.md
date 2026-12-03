@@ -55,9 +55,9 @@ project promises not to change.
         gstreamer1.0-plugins-base gstreamer1.0-plugins-good
     ```
 
-Make a venv from a Python that has the GStreamer bindings. This command must succeed, and print
-nothing, with the Python you start from (Homebrew's is `$(brew --prefix)/bin/python3`, Ubuntu's
-and Debian's is `/usr/bin/python3`):
+Make a venv with [uv](https://docs.astral.sh/uv/) from a Python that has the GStreamer bindings.
+This command must succeed, and print nothing, with the Python you start from (Homebrew's is
+`$(brew --prefix)/bin/python3`, Ubuntu's and Debian's is `/usr/bin/python3`):
 
 ```console
 $ python3 -c 'import gi; gi.require_version("Gst", "1.0"); \
@@ -66,13 +66,31 @@ $ python3 -c 'import gi; gi.require_version("Gst", "1.0"); \
 
 If it prints `ModuleNotFoundError: No module named 'gi'`, see
 [Troubleshooting](troubleshooting.md#no-module-named-gi). Then `--system-site-packages` lets the
-venv see the bindings, and the `http` extra adds the control page.
+venv see the bindings, and the `http` extra adds the control page. `uv tool install` and `uvx`
+cannot run mixtape: their venvs do not see the system's packages.
 
 ### From PyPI
 
+=== "macOS"
+
+    ```console
+    $ uv venv --system-site-packages --python "$(brew --prefix)/bin/python3"
+    $ . .venv/bin/activate
+    $ uv pip install 'mixtape[http]'
+    ```
+
+=== "Ubuntu"
+
+    ```console
+    $ uv venv --system-site-packages --python /usr/bin/python3
+    $ . .venv/bin/activate
+    $ uv pip install 'mixtape[http]'
+    ```
+
+With pip instead, from the Python that has the bindings:
+
 ```console
-$ python3 -m venv --system-site-packages .venv && . .venv/bin/activate
-$ pip install 'mixtape[http]'
+$ python3 -m venv --system-site-packages .venv && . .venv/bin/activate && pip install 'mixtape[http]'
 ```
 
 ### From a source checkout
@@ -85,8 +103,12 @@ from one to run them:
 ```console
 $ git clone https://github.com/ashwoods/mixtape
 $ cd mixtape
-$ python3 -m venv --system-site-packages .venv && . .venv/bin/activate
-$ pip install -e '.[http]'
+```
+
+Then make the venv in it as [above](#from-pypi), and install the checkout instead of the release:
+
+```console
+$ uv pip install -e '.[http]'
 ```
 
 ## A first pipeline

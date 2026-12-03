@@ -230,7 +230,8 @@ def test_http_needs_the_extra(
     monkeypatch.setitem(sys.modules, "mixtape.interfaces.http", None)  # as if not installed
     assert main(["run", "--http", "8080", "fakesink"]) == 2
     assert capsys.readouterr().err == (
-        "error: --http needs the http extra: pip install 'mixtape[http]'\n"
+        "error: --http needs the http extra: uv pip install 'mixtape[http]',"
+        " or pip install 'mixtape[http]'\n"
     )
 
 
@@ -339,7 +340,8 @@ def test_assistant_needs_the_extra(
     monkeypatch.setitem(sys.modules, "mixtape.interfaces.assistant", None)  # as if not installed
     assert main(["run", "--http", "0", "--assistant", "test", "fakesink"]) == 2
     assert capsys.readouterr().err == (
-        "error: --assistant needs the assistant extra: pip install 'mixtape[assistant]'\n"
+        "error: --assistant needs the assistant extra: uv pip install 'mixtape[assistant]',"
+        " or pip install 'mixtape[assistant]'\n"
     )
 
 

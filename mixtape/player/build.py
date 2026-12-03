@@ -87,6 +87,8 @@ class Host(Protocol):
 
     def unavailable(self) -> dict[str, str]: ...
 
+    def _edits(self, key: str, keys: dict[str, Gst.Element]) -> list[str]: ...
+
 
 class ModelBuilder:
     """The model of one player: its commands and computed properties, built again when the
@@ -201,6 +203,7 @@ class ModelBuilder:
                 parent=keys.get(e.get_parent()),
                 bin=isinstance(e, Gst.Bin),
                 exposed=self.is_exposed(e),
+                edits=self._host._edits(key, element_keys),
             )
             for e, key in keys.items()
         }

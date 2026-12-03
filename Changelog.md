@@ -54,6 +54,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   aliases, are refused with nothing changed; so is any change while the pipeline is paused or
   changes state, or while another runs. `revert` keeps a change applied when a later change of
   another origin names one of its elements.
+- `NodeSpec.edits`, in `GET /api/graph`, the `graph` message and `Player.graph()`: for each
+  element, the topology commands that its pads and links allow on it (`insert`, `remove`,
+  `replace`, `branch`, `prune`). A paused pipeline refuses them all the same, as `unavailable`
+  says.
+- The control page edits the pipeline on its graph: a **+** on a link inserts a chain there, an
+  element has *Replace* and *Remove* tags, a tee *+ Branch* and a branch's first element *Prune*,
+  each only where its `edits` allow it, and *Undo* and *Redo* in the graph's header name the
+  change they step through. They are disabled, with the reason, while the pipeline is paused, and
+  a refused edit shows its reason. `insert`, `remove`, `replace`, `branch`, `prune`, `undo` and
+  `redo` no longer have a form in the page's Commands column.
 
 ### Changed
 - The assistant's changes are the history's, with the origin `assistant`: its undo reverts

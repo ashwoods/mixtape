@@ -63,11 +63,22 @@ alone; in a terminal of yours you would start it once, as above. They use the ad
   not exposed. Click an element to jump to its properties and hover a link for its caps. An
   element that is not exposed is a button: hover it for *Expose*, and a click exposes it and
   jumps to its new properties.
+- The same graph edits the pipeline while it plays or is stopped, with the commands of
+  [Changing the pipeline live](live-changes.md). Hover a link for a **+**, which opens a form for
+  a chain to put there (*Try* offers a `capsfilter` of the link's caps). Hover an element for
+  *Replace* and *Remove*, a tee for *+ Branch*, and the first element of a branch for *Prune*;
+  *Remove* and *Prune* run at once. Each control shows only where the element's `edits` allow
+  it. *Undo* and *Redo* in the graph's header name the change they step through, such as
+  `Undo insert amp after vol`, from the [history](live-changes.md#history). While the pipeline is
+  paused every edit control is disabled, with the player's reason in its tooltip and in the
+  graph's hint. A refused edit shows its reason in the form, or in the notices bar for *Remove*,
+  *Prune*, *Undo* and *Redo*.
 - A section for each exposed element, with a control for each of its properties: a switch, a
   number with a slider where the property has a range, a choice for an enum. They follow the
   pipeline live.
-- On the right, a form for each command, and the properties of the player: the aliases of your
-  class (`gain`) and those of its features.
+- On the right, a form for each command but the seven on the graph (`insert`, `remove`,
+  `replace`, `branch`, `prune`, `undo` and `redo`), and the properties of the player: the
+  aliases of your class (`gain`) and those of its features.
 - `/` filters the properties, and "Modified" shows those that differ from their default.
 
 The graph and the element sections follow the pipeline as it changes, a `decodebin`'s elements,
@@ -81,7 +92,7 @@ new pads, links and caps, without a reload. With the `perf` feature (see
 | Route | What it does |
 |---|---|
 | `GET /api/model` | the player's `describe()`: its commands, properties and elements, as JSON (see `mixtape inspect --json`), with `unavailable`: the commands that cannot run now, with the reason |
-| `GET /api/graph` | its `graph()`: the elements and the links between them, with their caps |
+| `GET /api/graph` | its `graph()`: the elements and the links between them, with their caps, and for each element the `edits` that its pads and links allow: `insert`, `remove`, `replace`, `branch` or `prune` |
 | `GET /api/history` | its `history`: `changes`, the property sets and changes to the topology recorded, oldest first, and `position`, how many of them are applied; the commands `undo` and `redo` step through it, as [Changing the pipeline live](live-changes.md#history) shows |
 | `POST /api/commands/<name>` | runs a command with the JSON object in the body as its arguments, which is optional, and returns `{"result": ...}` |
 | `GET /api/elements/<element>` | the readable properties of an exposed element, as `{name: value}`; for one that is not exposed, a 404 that says [how to expose it](#expose-an-element) |
@@ -107,7 +118,7 @@ $ curl -s 127.0.0.1:8047/api/graph; echo
 $ curl -s 127.0.0.1:8047/api/elements/vol; echo
 $ curl -s 127.0.0.1:8047/api/properties; echo; kill -INT $!
 {"name":"Player","features":[],"commands":{"pause":{"name":"pause","description":"Pause the pipeline.","param
-{"pipeline":"pipeline0","nodes":{"audiotestsrc0":{"name":"audiotestsrc0","factory":"audiotestsrc","parent":null,"bin":false,"exposed":false},"vol":{"name":"vol","factory":"volume","parent":null,"bin":false,"exposed":true},"sink":{"name":"sink","factory":"fakesink","parent":null,"bin":false,"exposed":true}},"links":[{"source":"audiotestsrc0","source_pad":"src","sink":"vol","sink_pad":"sink","caps":"audio/x-raw, format=(string)S16LE, layout=(string)interleaved, rate=(int)44100, channels=(int)1"},{"source":"vol","source_pad":"src","sink":"sink","sink_pad":"sink","caps":"audio/x-raw, format=(string)S16LE, layout=(string)interleaved, rate=(int)44100, channels=(int)1"}]}
+{"pipeline":"pipeline0","nodes":{"audiotestsrc0":{"name":"audiotestsrc0","factory":"audiotestsrc","parent":null,"bin":false,"exposed":false,"edits":["insert"]},"vol":{"name":"vol","factory":"volume","parent":null,"bin":false,"exposed":true,"edits":["insert","remove","replace"]},"sink":{"name":"sink","factory":"fakesink","parent":null,"bin":false,"exposed":true,"edits":[]}},"links":[{"source":"audiotestsrc0","source_pad":"src","sink":"vol","sink_pad":"sink","caps":"audio/x-raw, format=(string)S16LE, layout=(string)interleaved, rate=(int)44100, channels=(int)1"},{"source":"vol","source_pad":"src","sink":"sink","sink_pad":"sink","caps":"audio/x-raw, format=(string)S16LE, layout=(string)interleaved, rate=(int)44100, channels=(int)1"}]}
 {"qos":false,"mute":false,"volume":0.25,"volume-full-range":0.25}
 {"state":"playing","position":0.52,"duration":null,"ended":false}
 ```
@@ -116,6 +127,13 @@ Elements are keyed as `mixtape inspect` shows them: by their name, or by their d
 (`a.q`) when two share a name. A name that is not given, `audiotestsrc0`, is not exposed, so
 `/api/elements/audiotestsrc0` is a 404 until you [expose it](#expose-an-element), but the graph
 shows it.
+
+The `edits` of a node are the [topology commands](live-changes.md#commands) that its pads and
+links allow on it: the `vol` can have a chain put after it, be taken out or be replaced, and the
+source only a chain after it, as it has no input to relink. The page draws its edit controls from
+them. A paused pipeline refuses all of them the same, which `unavailable` in the model says,
+and a change can still be refused for the caps: a `remove` of an encoder whose neighbours have
+no caps in common.
 
 ### Expose an element { #expose-an-element }
 

@@ -43,6 +43,13 @@ _TIME = re.compile(r"\d+:\d\d:\d\d\.\d{9} ")  # a message starts with its time: 
 _START = re.compile(_TIME.pattern, re.MULTILINE)  # at the start of a line
 
 
+def _noise(line: str) -> bool:
+    """Whether `line` is the warning GStreamer logs as the `stats` tracer records a message with
+    an error, which perf leaves out: `No value transform to serialize field 'gerror' of type
+    'GError'`. perf ignores those records, so the warning is noise of its own."""
+    return " gststructure.c:" in line and line.endswith(" of type 'GError'")
+
+
 def _logs() -> list[str]:
     return list(Gst.debug_ring_buffer_logger_get_logs())
 
@@ -76,7 +83,9 @@ class RingTail:
 
     With `echo` it installs the logger and removes GStreamer's default one, which would
     write the same lines to stderr, so `echo` is where they go; without it the default logger
-    stays (a `GST_DEBUG_FILE` whose name it cannot tell). `get_logs` is where the rings come
+    stays (a `GST_DEBUG_FILE` whose name it cannot tell). When other code removed the default
+    logger first (sentry-gst does, and raises the levels for its own logger), `echo` stands in
+    for none and is dropped: GStreamer would print nothing. `get_logs` is where the rings come
     from, one string per thread: the logger's, unless given (the tests do), which then is not
     installed.
 
@@ -109,8 +118,8 @@ class RingTail:
         self._lock = threading.Lock()  # the parser, `_last` and the listeners
         if get_logs is None:
             Gst.debug_add_ring_buffer_logger(size, TIMEOUT)
-            if echo is not None:
-                Gst.debug_remove_log_function(None)
+            if echo is not None and not Gst.debug_remove_log_function(None):
+                self.echo = None  # the default logger was gone already
         self._interval = poll
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, name="mixtape-perf-log", daemon=True)
@@ -163,7 +172,7 @@ class RingTail:
                 fresh.append((key, line))
         self._last = last  # a thread whose ring is gone is forgotten
         fresh.sort(key=itemgetter(0))
-        others = [line for _, line in fresh if not self.parser.line(line)]
+        others = [line for _, line in fresh if not self.parser.line(line) and not _noise(line)]
         if others and self.echo is not None:
             self.echo.writelines(line + "\n" for line in others)
             self.echo.flush()

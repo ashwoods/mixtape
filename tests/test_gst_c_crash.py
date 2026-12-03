@@ -57,7 +57,7 @@ def test_an_error_while_playing():
 def test_a_failed_start():
     code, err = run(f"{SRC} ! faulty name=f method=start ! fakesink")
     assert code == 1
-    assert "error: could not set the pipeline to playing" in err
+    assert "error: could not set the pipeline to playing: f failed" in err
 
 
 def test_a_failed_stop():

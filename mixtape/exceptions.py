@@ -105,3 +105,10 @@ class CommandError(ModelError):
     """A command could not do what was asked, or cannot run now"""
 
     code = "command_failed"
+
+
+class EditsError(ModelError):
+    """The changes saved in a file cannot be kept there: the file is for another pipeline
+    description, cannot be read, or another player keeps it"""
+
+    code = "edits_error"

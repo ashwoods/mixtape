@@ -81,9 +81,40 @@ class History:
         self._lock = asyncio.Lock()  # one undo, redo or revert at a time; sets go on meanwhile
         self.clock: Callable[[], float] = time.monotonic
         """The seconds the merging counts: a test may replace it"""
+        self.base: list[ChangeSpec] | None = None
+        """The applied changes that went past `LIMIT`, oldest first, when kept: a player that
+        `persist`s its changes makes them again from these and the applied ones"""
 
     def spec(self) -> HistorySpec:
         return HistorySpec(changes=list(self._changes), position=self._position)
+
+    def applied(self) -> list[ChangeSpec]:
+        return self._changes[: self._position]
+
+    def load(self, base: list[ChangeSpec], changes: list[ChangeSpec]) -> None:
+        """Take `base` and `changes` as applied, as `persist` made them again."""
+        self.base = list(base)
+        self._changes = list(changes)
+        self._position = len(self._changes)
+        self._merge_until = None
+        self._changed()
+
+    def _past_limit(self, changes: list[ChangeSpec]) -> None:
+        """Keep the applied `changes` that go past `LIMIT` in the base, when it is kept: a set
+        replaces the base's last of the same path when no change of the topology since names
+        its element."""
+        if self.base is None:
+            return
+        for change in changes:
+            if isinstance(change, SetChangeSpec):
+                for i in range(len(self.base) - 1, -1, -1):
+                    earlier = self.base[i]
+                    if isinstance(earlier, SetChangeSpec) and earlier.path == change.path:
+                        del self.base[i]
+                        break
+                    if not isinstance(earlier, SetChangeSpec) and _named(earlier) & _named(change):
+                        break
+            self.base.append(change)
 
     def record_set(self, path: str, old: Any, new: Any, who: str | None) -> None:
         """Record that `path` went from `old` to `new`, set by `who`. A set that changed nothing
@@ -117,6 +148,7 @@ class History:
         """Append an applied change, which drops the undone ones, and the oldest past `LIMIT`."""
         del self._changes[self._position :]
         self._changes.append(change)
+        self._past_limit(self._changes[:-LIMIT])
         del self._changes[:-LIMIT]
         self._position = len(self._changes)
         self._merge_until = None
@@ -179,6 +211,7 @@ class History:
         if applied:
             self._position += 1
         if (over := len(self._changes) - LIMIT) > 0:
+            self._past_limit(self._changes[: min(over, self._position)])
             del self._changes[:over]
             self._position = max(self._position - over, 0)
         self._merge_until = None
@@ -230,3 +263,5 @@ class History:
 
     def _changed(self) -> None:
         self._player._publish(events.HistoryChanged(self.spec()))
+        if (edits := self._player._edits) is not None:
+            edits.changed()

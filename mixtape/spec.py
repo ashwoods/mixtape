@@ -209,3 +209,18 @@ class HistorySpec(_Spec):
 
     changes: list[ChangeSpec] = Field(default_factory=list)
     position: int = 0
+
+
+class EditsSpec(_Spec):
+    """The changes a player keeps in a file with [`persist`][mixtape.Player.persist], to
+    make them again on its next start: the applied ones, oldest first."""
+
+    format_version: Literal[1] = 1
+    description: str | None
+    """The description the player was built from, which the changes apply to"""
+    exposed: list[str] = Field(default_factory=list)
+    """The names the [`expose`][mixtape.Player.expose] command exposed"""
+    base: list[ChangeSpec] = Field(default_factory=list)
+    """The changes older than the history keeps, which can no longer be undone"""
+    changes: list[ChangeSpec] = Field(default_factory=list)
+    """The applied changes of the history"""

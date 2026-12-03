@@ -319,6 +319,17 @@ def run(
             "its API key in the environment; loopback only",
         ),
     ] = None,
+    edits: Annotated[
+        Path | None,
+        typer.Option(
+            "--edits",
+            metavar="FILE",
+            show_default=False,
+            help="keep the changes made while it runs (property sets, insert, remove, …) in "
+            "FILE, and make them again from it on the next start, as after a crash; FILE is "
+            "for one pipeline description",
+        ),
+    ] = None,
     timeout: Annotated[
         float | None,
         typer.Option(
@@ -393,6 +404,7 @@ def run(
         timeout=timeout,
         events=events is not None,
         assistant=assistant,
+        edits=edits,
     )
     return asyncio.run(play)
 
@@ -866,7 +878,8 @@ def _gst_available() -> bool:
 
 
 _SENTENCE_STARTS = frozenset(
-    "A Cannot Could Feature Got Interrupted Invalid Missing No Option The Unknown Use".split()
+    "A Another Cannot Could Feature Got Interrupted Invalid Keep Missing No Option The Unknown "
+    "Use".split()
 )
 """The words the texts of the library and of the command line parser start a sentence with:
 their first letter is lower case after `error: `."""
@@ -1134,6 +1147,7 @@ async def _play(
     timeout: float | None = None,
     events: bool = False,
     assistant: Assistant | None = None,
+    edits: Path | None = None,
 ) -> int:
     """Play until EOS, stopping with an EOS on the first SIGINT or SIGTERM, or once `timeout`
     seconds have passed, and at once on the second. Returns the exit code.
@@ -1142,7 +1156,8 @@ async def _play(
     the Host header besides this machine's, and neither an EOS nor an error ends it: only the
     first interrupt or the timeout does, once the player has stopped. The `assistant` is
     served with it.
-    With `events`, it prints the snapshot and then every event as JSON lines on stdout."""
+    With `events`, it prints the snapshot and then every event as JSON lines on stdout.
+    With `edits`, it keeps the changes in that file, and makes those it saved again first."""
     from gi.repository import Gst
 
     from .exceptions import (
@@ -1201,6 +1216,13 @@ async def _play(
                     if str(exc) == f"Unknown property {path!r}":  # not ambiguous or hidden
                         exc.hint = exc.hint or INSPECT_HINT
                     raise
+            if edits is not None:
+                report = await player.persist(edits)
+                if report:
+                    waiting = sum("error" in change for change in report)
+                    made = len(report) - waiting
+                    later = f", {waiting} wait for the pipeline to play" if waiting else ""
+                    _notice(f"Made {made} saved change{'s' * (made != 1)} again{later}")
             if events:
                 stream = player.events(position=True)  # before the snapshot, as the socket's
                 encoder = EventEncoder(player)

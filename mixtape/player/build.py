@@ -272,6 +272,17 @@ class ModelBuilder:
         self._exposed_names.add(name)
         self.rebuild()
 
+    @property
+    def exposed_names(self) -> list[str]:
+        """The names that `expose` exposed, or that the player was given in `expose`"""
+        return sorted(self._exposed_names)
+
+    def expose_names(self, names: Iterable[str]) -> None:
+        """Expose the elements of `names`, those to come too, without checking that one has
+        them now: an element the pipeline makes as it plays comes later."""
+        self._exposed_names.update(names)
+        self.rebuild()
+
     def resolve(
         self,
         path: str,

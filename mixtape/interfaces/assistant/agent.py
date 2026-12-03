@@ -63,7 +63,7 @@ run POST /api/commands/perf.trial with {"set": {"path": value, ...}, "seconds": 
 returns how each metric changed; it always sets them back unless keep is true. It needs the \
 perf feature (`mixtape run --feature perf`); the overview says whether it is on.
 
-Reading, setting properties, play, pause and perf.trial run at once. Other commands (stop, \
+Reading, setting properties, play, pause, expose and perf.trial run at once. Other commands (stop, \
 eos, seek, ...) and debug levels above INFO wait for the user's approval; a denial comes back \
 as the tool's result: respect it. The user can undo your property changes from the page.
 

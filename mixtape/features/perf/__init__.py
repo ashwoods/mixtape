@@ -88,7 +88,9 @@ class Perf(Feature):
         self._summary: Window | None = None
         self._graph: dict[str, Any] | None = None  # for the report: the latest snapshot
         self._snapshot_failed = False
-        self._names: set[str] = set()  # of the elements checked for a record of their creation
+        # the elements checked for a record of their creation: those of the pipeline when last
+        # checked, so that one a bin makes again under the same name is new
+        self._checked: set[Gst.Element] = set()
         self._trialing = False
 
     def prepare(self) -> None:
@@ -98,9 +100,9 @@ class Perf(Feature):
         Collector.get()  # before the pipeline's elements: their names are in the log
 
     def check(self, player: "Player") -> None:
-        elements = player.element_keys().values()
-        self._names = {e.get_name() for e in elements}
-        unknown = Collector.get().unknown(_types(elements), self._names)
+        elements = list(player.element_keys().values())
+        self._checked = set(elements)
+        unknown = Collector.get().unknown(_types(elements), [e.get_name() for e in elements])
         if unknown:
             raise FeatureError(
                 f"The feature 'perf' has no record of the creation of "
@@ -117,6 +119,7 @@ class Perf(Feature):
 
     def detach(self, player: "Player") -> None:
         self._summary = None
+        self._checked = set()
         recorder, self._recorder = self._recorder, None
         assert recorder is not None  # `attach` ran
         try:  # what the run did since the last window, and its end
@@ -159,11 +162,11 @@ class Perf(Feature):
     async def _check_added(self, player: "Player") -> None:
         """Warn once for each element added since `check` that was made before the collector
         started: a decodebin's are not, but one the application made early and adds late is."""
-        elements = player.element_keys().values()
-        added = {e.get_name() for e in elements} - self._names
+        elements = list(player.element_keys().values())
+        added = {e.get_name() for e in elements if e not in self._checked}
+        self._checked = set(elements)
         if not added:
             return
-        self._names |= added
         loop = asyncio.get_running_loop()
         live = _types(elements)  # of the elements, here: the worker only reads the log
         unknown = await loop.run_in_executor(_WORKER, Collector.get().unknown, live, added)

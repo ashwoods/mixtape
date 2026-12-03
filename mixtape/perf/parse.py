@@ -114,22 +114,27 @@ class TracerLog:
         is relabelled, so that later records carry the name the element has now. An element
         that nothing matches is unknown.
 
+        A bin that makes its child again (on the next play) renames the new one too: so a
+        record under the name itself only wins over a renamed one that is older. Pass only
+        the names of elements that are new, then.
+
         Call it on the thread that feeds the parser, while nothing else does."""
         unknown: list[str] = []
         for name in sorted(set(names)):
-            if name in self.created:
-                continue
-            renamed = [
+            candidates = [
                 ix
                 for ix, kind in self.types.items()
-                if kind == live[name] and self.elements[ix] not in live
+                if kind == live[name]
+                and (self.elements[ix] == name or self.elements[ix] not in live)
             ]
-            if not renamed:
-                unknown.append(name)
+            if not candidates:
+                if name not in self.created:
+                    unknown.append(name)
                 continue
-            ix = max(renamed)
-            self.created[name] = self.created.pop(self.elements[ix], 0)
-            self.elements[ix] = name
+            ix = max(candidates)
+            if self.elements[ix] != name:
+                self.created[name] = self.created.pop(self.elements[ix], 0)
+                self.elements[ix] = name
         return unknown
 
     def _buffer(self, ts: int, pad: int, element: int, size: int) -> None:

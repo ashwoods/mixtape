@@ -167,6 +167,11 @@ def test_the_tracer_log_finds_a_renamed_element_by_its_type_and_relabels_it() ->
     assert next(iter(parser.take()[1])).startswith("renamed:")
     assert parser.unknown(live, ["renamed"]) == []  # known now: a second call changes nothing
     assert parser.elements[3] == "renamed"
+    # the bin makes it again on the next play, as identity1, and renames it: the newer wins
+    new(4, "identity1", "GstIdentity")
+    assert parser.unknown(live, ["renamed"]) == []
+    assert parser.elements[4] == "renamed" and parser.created["renamed"] == 40
+    assert "identity1" not in parser.created
 
 
 # -- aggregation -- #

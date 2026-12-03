@@ -4,7 +4,7 @@
 
 The agent is a pydanticAI one with two tools: `api` calls the player's HTTP API in process, as
 the page does, and `logs` reads the process's logs. Reading, setting properties, `play`,
-`pause` and `perf.trial` run at once; other commands and verbose debug levels wait for the
+`pause`, `expose` and `perf.trial` run at once; other commands and verbose debug levels wait for the
 user's approval on the page. Its property changes are journaled, to undo them.
 
     assistant = Assistant(player, "anthropic:claude-sonnet-4-5")

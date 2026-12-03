@@ -766,7 +766,8 @@ function onMessage(m) {
     case "model":  // first on a connection, and when the exposed elements change
       applyModel(m.model);
       for (const [p, v] of Object.entries(m.values || {})) setValue(p, v);
-      if (exposing && Object.hasOwn(m.model.elements, exposing)) { revealSection(exposing); exposing = null; }
+      if (exposing && Object.hasOwn(m.model.elements, exposing)) revealSection(exposing);
+      exposing = null;  // the first model after the command has it, or it went meanwhile
       break;
     case "commands": unavailable = m.unavailable; updateCommands(); break;
     case "graph": applyGraph(m.graph); break;
@@ -1095,11 +1096,10 @@ graph.frame = (g) => (model && Object.hasOwn(model.elements, g.pipeline)
 graph.reveal = (key) => revealSection(key);
 let exposing = null;  // the key to reveal once the model that exposes it comes
 graph.expose = async (key) => {
-  exposing = key;
   try {
     await request({ command: "expose", args: { element: key } });
+    exposing = key;  // the model comes after the reply: the player publishes it in a moment
   } catch (e) {
-    exposing = null;
     replyNotice("expose", errText(e));
   }
 };

@@ -124,9 +124,10 @@ class Edits:
         that the pipeline makes as it starts (a decodebin's) could not be made before. Those
         that fail again are dropped.
 
-        The file leaves them out while they are tried: a change that crashes the process
-        is not made again on the next start, and again. A change is tried when the pipeline
-        plays and no other is under way: it is not refused for the moment it comes at."""
+        A change is tried when the pipeline plays and no other is under way: it is not
+        refused for the moment it comes at. The file leaves them out while they are tried, and
+        keeps them while they wait: a change that crashes the process is not made again on
+        the next start, and again."""
         try:
             async for event in stream:
                 if (
@@ -140,25 +141,29 @@ class Edits:
         finally:
             stream.close()
         player, history = self._player, self._player._history
-        self._trying = True
-        self.save()
         while self._waiting:
             change = self._waiting[0]
-            while player.state != Gst.State.PLAYING or player._editor.refusal() is not None:
-                await asyncio.sleep(RETRY)
-            async with history._lock:
-                try:
-                    await history._apply(change, undo=False)
-                except Exception as exc:
-                    for dropped in self._waiting:
-                        why = exc if dropped is change else f"after {change.label}"
-                        logger.warning("Dropped the saved change %s: %s", dropped.label, why)
-                    self._waiting = []
-                    self._trying = False
-                    self.changed()
-                    return
-                del self._waiting[0]
-                history.add(change)
+            async with history._lock:  # no undo between the look and the change
+                ready = player.state == Gst.State.PLAYING and player._editor.refusal() is None
+                if self._trying != ready:  # out of the file only while tried
+                    self._trying = ready
+                    self.save()
+                if ready:
+                    try:
+                        await history._apply(change, undo=False)
+                    except Exception as exc:
+                        for dropped in self._waiting:
+                            why = exc if dropped is change else f"after {change.label}"
+                            logger.warning("Dropped the saved change %s: %s", dropped.label, why)
+                        self._waiting = []
+                        self._trying = False
+                        self.changed()
+                        return
+                    del self._waiting[0]
+                    history.add(change)
+                    self.save()  # at once: a crash at the next keeps this one
+                    continue
+            await asyncio.sleep(RETRY)
         self._trying = False
 
     def changed(self) -> None:

@@ -324,10 +324,10 @@ The file is the player's applied changes, as JSON
 - the property sets of the [history](#history), and the five [commands](#commands) that change
   the topology. A `record=False` set and `mixtape run --set` are not in the history, so they are
   not in the file;
-- the names exposed with the `expose` command;
+- the names exposed, with the `expose` command or the player's `expose=`;
 - not the changes that were undone;
-- in `base`, the changes that the history's 100 no longer holds. They cannot be undone, and they
-  are made again first.
+- in `base`, the changes that the history's 100 no longer holds. They are made again first, and
+  undo does not reach them, as before the restart.
 
 The file is saved 0.2 s after a change, with the changes that came meanwhile, so a slider that is
 dragged is one write. It is written whole to `FILE.tmp` and renamed over `FILE`: a crash during a
@@ -355,9 +355,10 @@ the pipeline plays and no other change is under way: one refused for the moment,
 paused or another runs, waits. `persist` returns an `"error"` for each that waits, and
 `mixtape run` says so: `Made 2 saved changes again, 1 wait for the pipeline to play`.
 
-Until the pipeline plays, the file keeps the waiting changes. While they are tried, it leaves
-them out, and puts back each one that is made: a change that crashes the process when it is
-tried counts as failing again, and the next start does not make it, and crash, again.
+While they wait, the file keeps the waiting changes. While one is tried, it leaves it and those
+after it out, and puts back each one that is made: a change that crashes the process when it is
+tried counts as failing again, and is lost with those after it. The next start does not make
+it, and crash, again.
 
 ### What does not come back { #persist-not }
 
@@ -394,8 +395,10 @@ mixtape does not restart itself. That is the job of a supervisor, the program th
 starts it again when it dies: systemd on Linux, launchd on macOS.
 
 The service has to restart after a crash, a signal such as `SIGSEGV`, and not after an exit
-status. A pipeline error exits 1, and a change that breaks the pipeline would be made again at
-every start and break it again: a loop. With systemd, `Restart=on-abnormal` is that, and
+status. Without `--http`, a pipeline error exits 1, and a change that breaks the pipeline would
+be made again at every start and break it again: a loop. With `--http`, the server stays up
+after an error, so you can fix it from the page. If a saved change crashes the process at every
+start, delete the file to start from the description again. With systemd, `Restart=on-abnormal` is that, and
 `RestartPreventExitStatus=2` keeps the refusal above from restarting if you change `Restart` to
 `on-failure` or `always`. `StateDirectory=mixtape` makes `/var/lib/mixtape` for the file. Save
 it as `/etc/systemd/system/mixtape.service`, and start it with `systemctl enable --now mixtape`:

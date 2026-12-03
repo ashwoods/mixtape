@@ -2,6 +2,7 @@
 on the next start: after a teardown, and after the process was killed."""
 
 import asyncio
+import gc
 import json
 import logging
 import os
@@ -167,10 +168,13 @@ def waiting(Gst: Any, path: Path, *changes: ChangeSpec) -> SetChangeSpec:
 
 
 @pytest.mark.asyncio
-async def test_a_waiting_change_waits_for_another_under_way(Gst: Any, tmp_path: Path) -> None:
+async def test_a_waiting_change_waits_for_another_under_way(
+    Gst: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """An edit under way when the pipeline starts to play refuses another for the moment: the
-    waiting ones wait for it to end, and are not dropped. Meanwhile the file leaves them out,
-    so that one that crashes the process is not made again on every start."""
+    waiting ones wait for it to end, and are not dropped. The file keeps them while they wait,
+    and leaves them out while they are tried, so that one that crashes the process is not
+    made again on every start."""
     path = tmp_path / "edits.json"
     async with Player.from_description(DECODED) as other:
         await other.insert("audioamplify name=amp", after="vol")
@@ -179,15 +183,25 @@ async def test_a_waiting_change_waits_for_another_under_way(Gst: Any, tmp_path: 
     player = Player.from_description(DECODED)
     async with player:
         await player.persist(path)
+        history, filed = player._history, []
+        apply = history._apply
+
+        async def trying(change: ChangeSpec, *, undo: bool) -> None:
+            filed.append(saved(path).changes)
+            await apply(change, undo=undo)
+
+        monkeypatch.setattr(history, "_apply", trying)
         async with player._editor._lock:  # another edit, under way
             await player.play()
             await asyncio.sleep(DELAY * 2)
-            assert saved(path).changes == []
+            assert saved(path).changes == [later, insert]
         await bounded(until(lambda: player.history.changes == [later, insert]))
         assert "amp" in player.graph().nodes
+        assert filed == [[], [later]]
     assert saved(path).changes == [later, insert]
 
 
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnraisableExceptionWarning")  # the task left
 def test_a_loop_closed_while_changes_wait(Gst: Any, tmp_path: Path) -> None:
     """A loop closed with the retry waiting on it: the player is used again, and the file
     keeps the waiting changes."""
@@ -199,6 +213,7 @@ def test_a_loop_closed_while_changes_wait(Gst: Any, tmp_path: Path) -> None:
     loop.close()
     asyncio.run(player.ready())  # used to raise "Event loop is closed"
     player.teardown()
+    gc.collect()  # the task left on the loop goes here, and its warning with it
     assert saved(path).changes == [later]
 
 

@@ -75,6 +75,39 @@
 .x { background: none; border: 0; width: 18px; height: 18px; border-radius: 4px; color: var(--muted); cursor: pointer; line-height: 1; padding: 0; font-size: 14px; }
 .x:hover { background: color-mix(in srgb, currentColor 12%, transparent); color: var(--fg); }
 
+/* -- live changes on the graph (graph.js draws the + and the tags): Undo / Redo in its header,
+   and the form that takes a chain, under the control that opened it -- */
+.graph-h .hist { flex: none; display: inline-flex; border: 1px solid var(--line2); border-radius: 6px; overflow: hidden; }
+.hbtn {
+  display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; max-width: 320px;
+  background: var(--bg); border: 0; cursor: pointer; white-space: nowrap; font-size: 12px; min-width: 0;
+}
+.hbtn + .hbtn { border-left: 1px solid var(--line2); }
+.hbtn:hover:not(:disabled) { background: var(--hover); }
+.hbtn:disabled { color: var(--faint); cursor: default; }
+.hbtn svg { width: 13px; height: 13px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.hbtn .hl { font: 11.5px var(--mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.hbtn .hl:empty { display: none; }
+.hbtn.busy svg { animation: pulse 1s ease-in-out infinite; }
+.gpop {
+  position: absolute; z-index: 7; width: min(520px, 100%); padding: 8px 10px 10px; border-radius: 8px;
+  background: var(--bg); border: 1px solid var(--line2); box-shadow: 0 6px 24px rgb(0 0 0 / .14);
+  display: grid; gap: 8px; animation: rise .12s ease-out;
+}
+.gpop-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); }
+.gpop-h b { font: 600 12px var(--mono); color: var(--fg); }
+.gpop-row { display: flex; gap: 8px; }
+.gpop-row .in { flex: 1; height: 30px; }
+.gpop-row .btn { height: 30px; }
+.gpop-try { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 6px; font-size: 12px; color: var(--faint); }
+.gpop-try > div { display: flex; flex-wrap: wrap; gap: 4px 6px; min-width: 0; }
+.chip {
+  max-width: 100%; min-width: 0; padding: 1px 7px; border-radius: 5px; border: 1px solid var(--line); background: var(--surface);
+  font: 11.5px var(--mono); color: var(--muted); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.chip:hover { border-color: var(--faint); color: var(--fg); }
+.gpop .err { color: var(--err); font-size: 12px; overflow-wrap: anywhere; }
+
 /* -- page -- */
 main { max-width: 1240px; margin: 0 auto; padding: 4px 20px 64px; transition: opacity .15s; }
 body.offline main, body.offline .status, body.offline .time { opacity: .55; }
@@ -239,6 +272,9 @@ input[type=checkbox] { accent-color: var(--accent); margin: 0; }
   }
   .tbtn { padding: 0 10px; }
   .tbtn .label { display: none; }
+  .graph-h { flex-wrap: wrap; row-gap: 8px; }
+  .graph-h .hist { order: 5; flex-basis: 100%; min-width: 0; }
+  .hbtn { flex: 1 1 50%; min-width: 0; max-width: none; }
   .transport { justify-self: end; }
   .notices { padding: 0 12px; }
   main { padding: 0 12px 48px; }
@@ -469,6 +505,8 @@ const ICONS = {
   pause: '<path d="M4 2.5h3v11H4zM9 2.5h3v11H9z"/>',
   stop: '<path d="M3.5 3.5h9v9h-9z"/>',
   search: '<circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/>',
+  undo: '<path d="M6 3 2.5 6.5 6 10M3 6.5h6.5a4 4 0 0 1 0 8H7"/>',
+  redo: '<path d="M10 3l3.5 3.5L10 10M13 6.5H6.5a4 4 0 0 0 0 8H9"/>',
 };
 
 /** A float without float32 noise: 0.30000001192092896 reads 0.3. */
@@ -769,6 +807,7 @@ function onMessage(m) {
       break;
     case "commands": unavailable = m.unavailable; updateCommands(); break;
     case "graph": applyGraph(m.graph); break;
+    case "history": changes = m.history; updateHistory(); break;
     case "values":
       retry = 0;
       values = new Map();
@@ -912,6 +951,8 @@ function updateCommands() {
     row.button.disabled = !!unavailable[name];
     row.why.textContent = unavailable[name] || "";
   }
+  updateEdits();
+  updateHistory();
 }
 
 function updateTime() {
@@ -1103,6 +1144,167 @@ graph.expose = async (key) => {
 };
 graph.rendered = () => markGraph();
 
+// ---- live changes on the graph: a link's + inserts, a node's tags replace, remove, branch and
+// prune, and Undo / Redo by the graph step through the history ----------------------------
+
+const EDIT_COMMANDS = ["insert", "remove", "replace", "branch", "prune", "undo", "redo"];
+let changes = { changes: [], position: 0 };  // the player's history
+let editing = null;    // the change under way from this page: {command, key}
+let flashKeys = null;  // the elements a change just put in, to flash on the graph
+
+graph.why = (command) => (editing ? "A change is under way" : unavailable[command] || null);
+graph.edit = (command, target, control) => {
+  if (command === "remove" || command === "prune") {
+    runEdit(command, { element: target.key }, target.key, control).catch((e) => replyNotice(command, errText(e)));
+  } else {
+    openEditor(command, target, control);
+  }
+};
+
+/** Run a change, one at a time: the graph shows it under way, and the elements it put in flash. */
+async function runEdit(command, args, key = null, control = null) {
+  editing = { command, key };
+  control && control.classList.add("busy");
+  updateCommands(); markGraph();
+  try {
+    const result = await request({ command, args });
+    if (Array.isArray(result) && result.length) {
+      flashKeys = new Set(result);
+      setTimeout(() => { flashKeys = null; }, 1600);
+    }
+    return result;
+  } finally {
+    editing = null;
+    control && control.classList.remove("busy");
+    updateCommands(); markGraph();
+  }
+}
+
+/** Plain caps without their field types, of the fields a capsfilter is usually for. */
+function capsfilterOf(caps) {
+  const s = caps && parseCaps(caps)[0];
+  if (!s) return "capsfilter caps=";
+  const keep = ["width", "height", "framerate", "rate", "channels"];
+  const fields = s.fields.filter(([k, v]) => keep.includes(k) && /^[\w./-]+$/.test(v));
+  return `capsfilter caps=${[s.type, ...fields.map(([k, v]) => `${k}=${v}`)].join(",")}`;
+}
+
+/** The caps type that flows out of an element: audio, video or other. */
+function mediaOf(key) {
+  const l = graph.data && graph.data.links.find((x) => x.source === key && x.caps);
+  return l ? l.caps.split("/")[0] : "";
+}
+
+let editor = null;  // the open editor: {el, close}
+
+/** The small form by the graph that takes a chain for insert, replace or branch. */
+function openEditor(command, target, anchor) {
+  closeEditor();
+  const sec = document.querySelector(".graph-sec");
+  const key = target.key, n = graph.data.nodes[key];
+  const media = mediaOf(key);
+  const sink = media === "audio" ? "autoaudiosink" : media === "video" ? "autovideosink" : null;
+  const k = (text) => h("b", { text });
+  const spec = {
+    insert: () => ({ title: ["Insert between ", k(key), " and ", k(target.link.sink)], run: "Insert",
+      placeholder: media === "audio" ? "audioamplify amplification=2" : media === "video" ? "videoflip method=horizontal-flip" : "identity",
+      suggest: [capsfilterOf(target.link.caps)], args: (v) => ({ element: v, after: target.after }) }),
+    replace: () => ({ title: ["Replace ", k(key), " by"], run: "Replace", value: `${n.factory} name=${key}`,
+      placeholder: `${n.factory} name=${key}`, suggest: [], args: (v) => ({ element: key, by: v }) }),
+    branch: () => ({ title: ["Add a branch to ", k(key)], run: "Add branch", value: "queue ! fakesink", placeholder: "queue ! fakesink",
+      suggest: ["queue ! fakesink", ...(sink ? [`queue ! ${media}convert ! ${sink}`] : [])], args: (v) => ({ tee: key, element: v }) }),
+  }[command]();
+  const input = h("input", { class: "in", type: "text", spellcheck: "false", autocomplete: "off", autocapitalize: "off",
+    placeholder: spec.placeholder, "aria-label": "A chain of elements, as gst-launch-1.0 takes it" });
+  if (spec.value) input.value = spec.value;
+  const err = h("div", { class: "err", role: "alert", hidden: true });
+  const button = h("button", { class: "btn primary", type: "submit", text: spec.run });
+  const fill = (text) => {
+    input.value = text;
+    input.focus();
+    const at = text.indexOf("caps=");  // a capsfilter: select its caps, to change them
+    if (at >= 0) input.setSelectionRange(at + 5, text.length);
+  };
+  const form = h("form", { class: "gpop", role: "dialog", "aria-label": `${command} ${key}` },
+    h("div", { class: "gpop-h" }, h("span", {}, spec.title),
+      h("button", { class: "x", type: "button", title: "Close (Esc)", "aria-label": "Close", text: "×", onclick: () => closeEditor() })),
+    h("div", { class: "gpop-row" }, input, button),
+    spec.suggest.length ? h("div", { class: "gpop-try" }, h("span", { text: "Try" }), h("div", {},
+      spec.suggest.map((s) => h("button", { class: "chip", type: "button", text: s, title: `Use ${s}`, onclick: () => fill(s) })))) : null,
+    err);
+  const setError = (text) => { err.textContent = text || ""; err.hidden = !text; input.classList.toggle("bad", !!text); };
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    if (button.classList.contains("busy")) return;
+    const chain = input.value.trim();
+    if (!chain) { setError("Enter an element, or a chain of them: a ! b"); input.focus(); return; }
+    const why = graph.why(command);
+    if (why) { setError(why); return; }
+    setError(null);
+    button.classList.add("busy");
+    input.readOnly = true;
+    try {
+      await runEdit(command, spec.args(chain), key);
+      closeEditor();
+    } catch (e) {
+      setError(errText(e));
+      input.focus();
+    } finally {
+      button.classList.remove("busy");
+      input.readOnly = false;
+    }
+  });
+  input.addEventListener("input", () => setError(null));
+  form.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { ev.stopPropagation(); closeEditor(true); } });
+  form.addEventListener("click", (ev) => ev.stopPropagation());
+  sec.append(form);
+  // under the node of a tag, or the nodes beside a +, as far left as it allows, within the section
+  const host = sec.getBoundingClientRect(), at = anchor.getBoundingClientRect();
+  const node = anchor.closest(".gn");
+  const under = node ? node.getBoundingClientRect().bottom : at.bottom + GL.h / 2 - 8;
+  // below the whole graph when it ends soon after, so that the form hides none of it
+  const below = Math.max(under, Math.min(document.getElementById("graph").getBoundingClientRect().bottom - 6, under + 120));
+  const left = Math.min(at.left - host.left - 12, host.width - form.offsetWidth);
+  form.style.left = `${Math.max(0, left)}px`;
+  form.style.top = `${below - host.top + 8}px`;
+  const outside = () => closeEditor();
+  document.addEventListener("click", outside);
+  editor = { el: form, anchor, close: () => document.removeEventListener("click", outside) };
+  input.focus();
+  if (spec.value) input.select();
+}
+
+function closeEditor(refocus = false) {
+  if (!editor) return;
+  const { el, anchor, close } = editor;
+  editor = null;
+  close();
+  el.remove();
+  if (refocus && anchor.isConnected) anchor.focus({ preventScroll: true });
+}
+
+/** Undo and Redo in the graph's header, each naming the change it steps through. */
+function historyButtons() {
+  if (!model.commands.undo || !model.commands.redo) return null;
+  const button = (name, label, icon) => h("button", { class: "hbtn", type: "button", "data-hist": name,
+    onclick: (e) => {
+      const b = e.currentTarget;
+      runEdit(name, {}, null, b).catch((err) => replyNotice(name, errText(err)));
+    } }, svg(icon), h("span", { class: "hv", text: label }), h("span", { class: "hl" }));
+  return h("div", { class: "hist", role: "group", "aria-label": "History" },
+    button("undo", "Undo", ICONS.undo), button("redo", "Redo", ICONS.redo));
+}
+
+function updateHistory() {
+  const change = { undo: changes.changes[changes.position - 1], redo: changes.changes[changes.position] };
+  for (const b of document.querySelectorAll(".hist [data-hist]")) {
+    const name = b.dataset.hist, c = change[name], why = graph.why(name);
+    b.disabled = !!why;
+    b.querySelector(".hl").textContent = c ? c.label : "";
+    b.title = why || `${name === "undo" ? "Undo" : "Redo"} ${c ? c.label : ""}${c && c.origin ? ` (${c.origin})` : ""}`;
+  }
+}
+
 /** Draw the graph the server sends: on connecting, and whenever the pipeline's shape changes. */
 function applyGraph(g) {
   const text = toJSON(g);
@@ -1113,10 +1315,17 @@ function applyGraph(g) {
   renderGraph();
 }
 
-/** Mark the exposed elements whose properties differ from their defaults. */
+/** Mark the exposed elements whose properties differ from their defaults, the element a change
+ * is under way on, and those a change just put in. */
 function markGraph() {
   const mods = new Map(sections.map((s) => [s.key, s.rows.some((r) => r.mod)]));
-  for (const el of document.querySelectorAll("#graph [data-key]")) el.classList.toggle("mod", !!mods.get(el.dataset.key));
+  for (const el of document.querySelectorAll("#graph [data-key]")) {
+    const key = el.dataset.key, busy = !!editing && editing.key === key;
+    el.classList.toggle("mod", !!mods.get(key));
+    el.classList.toggle("gbusy", busy);
+    if (busy) { const tag = el.querySelector(`[data-edit="${editing.command}"]`); if (tag) tag.classList.add("busy"); }
+    if (flashKeys && flashKeys.has(key) && !el.classList.contains("gflash")) el.classList.add("gflash");
+  }
 }
 
 /** Show an element's section: open it, clear a filter that hides it, scroll to it. */
@@ -1283,7 +1492,9 @@ function buildSide(m) {
   const main = document.getElementById("main");
   for (const node of sideNodes) node.remove();
   cmdRows = new Map();
-  const commands = Object.values(m.commands).filter((c) => !(c.builtin && ["play", "pause", "stop", "eos", "seek", "expose"].includes(c.name)));
+  // the transport is in the bar, and the live changes and the history on the graph
+  const own = ["play", "pause", "stop", "eos", "seek", "expose", ...EDIT_COMMANDS];
+  const commands = Object.values(m.commands).filter((c) => !(c.builtin && own.includes(c.name)));
   const ownProps = Object.values(m.properties).filter((p) => !p.builtin && p.path !== PERF_SUMMARY);
   const start = allRows.length;
   const nodes = [];
@@ -1315,7 +1526,10 @@ function build(m) {
   graph.measures = perfView && perfView.measures;
   if (perfView && graph.data) perfView.setGraph(graph.data);
   const main = document.getElementById("main");
-  main.replaceChildren(graphSection(), ...(perfView ? [perfView.section] : []));
+  closeEditor();
+  const graphSec = graphSection();
+  graphSec.querySelector(".graph-h").append(historyButtons() || "");
+  main.replaceChildren(graphSec, ...(perfView ? [perfView.section] : []));
   main.classList.toggle("has-perf", measured);
   const els = elsBox = h("div", { class: "els" });
   main.append(els);

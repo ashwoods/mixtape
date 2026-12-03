@@ -182,10 +182,7 @@ class Collector:
         name or, renamed, as one of their GType: made before it started, so what the tracers
         measure of them has no name. `live` is every element of the pipeline, its name and its
         GType name (see `TracerLog.unknown`, which relabels the renamed ones)."""
-        self.tail.catch_up()
-        # the poll thread feeds the parser, and this changes its names: the tail's lock
-        with self.tail._lock:  # pyright: ignore[reportPrivateUsage]
-            return self.tail.parser.unknown(live, names)
+        return self.tail.unknown(live, names)
 
     def now(self) -> int:
         """Nanoseconds since GStreamer initialised."""

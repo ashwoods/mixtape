@@ -1013,7 +1013,7 @@ def _settings_of(
     The value of a file goes through the parser of its option, which may refuse it."""
     found: dict[str, dict[str, Any]] = {}
     *group, name = command.split()
-    cli: Any = get_command(app)
+    cli: Any = ctx.find_root().command
     for word in group:
         cli = cli.commands[word]
     params = {param.name: param for param in cli.commands[name].params}

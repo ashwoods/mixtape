@@ -212,7 +212,7 @@ def project_file(start: Path) -> tuple[File | None, list[tuple[str, str]]]:
 
 def _has_tool_table(pyproject: Path) -> bool:
     text = pyproject.read_text(encoding="utf-8")
-    if "mixtape" not in text:  # an unrelated pyproject.toml is not parsed: it may be broken
+    if "tool.mixtape" not in text:  # an unrelated pyproject.toml is not parsed: it may be broken
         return False
     return "mixtape" in _parse(pyproject, text).get("tool", {})
 

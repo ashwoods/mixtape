@@ -11,7 +11,8 @@ the region that matters, in the light theme at twice the pixel density. With nam
 Needs Google Chrome or Chromium (set CHROME to its path when it is not found), the `http` and
 `assistant` extras, for perf-live GStreamer's `x264enc` and the `gst-plugins-rs` tracers, and for
 the shots of the Preview strip cargo, which builds mixtapesink with scripts/build-sink (see
-CONTRIBUTING.md). A shot of live video waits for the tiles to draw frames. No pipeline or
+CONTRIBUTING.md). ImageMagick's `magick`, when it is found, shrinks each PNG to 256 colours. A
+shot of live video waits for the tiles to draw frames. No pipeline or
 browser is left running when the script ends, fails or is interrupted with Ctrl-C.
 """
 
@@ -153,6 +154,11 @@ class Page:
             features=[{"name": "prefers-color-scheme", "value": "light"}],
         )
         await self.send("Page.navigate", url=url)
+        # until it loads, the tab's document is still about:blank
+        await self.wait_for(
+            f"location.href.startsWith({json.dumps(url)}) && document.readyState !== 'loading'",
+            f"{url} to load",
+        )
 
     async def shoot(self, path: Path, selectors: list[str], pad: int = 8) -> None:
         """Save a PNG of the box around the elements the selectors name, with a margin."""
@@ -180,8 +186,8 @@ class Page:
             clip={"x": x, "y": y, "width": width, "height": height, "scale": 1},
         )
         path.write_bytes(base64.b64decode(shot["data"]))
-        if path.stat().st_size > BUDGET and shutil.which("magick"):
-            # a picture of video: 256 colours, with no dither, keep the text and the frames sharp
+        if shutil.which("magick"):
+            # 256 colours with no dither keep text and frames sharp at a third of the bytes
             subprocess.run(
                 ["magick", str(path), "-strip", "-colors", "256", "-dither", "None", str(path)],
                 check=True,

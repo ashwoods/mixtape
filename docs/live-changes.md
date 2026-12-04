@@ -266,6 +266,157 @@ Some changes are not recorded: `mixtape run --set`, which sets the values where 
 starts, and a [`perf.trial`](perf.md#trial) that puts its values back (`keep` is false). A trial
 that keeps them is recorded, one change for each property it set.
 
+The history is gone when the process ends. [The next section](#persist) keeps it in a file.
+
+## Keep the changes across restarts { #persist }
+
+A crash of a plugin kills the process, and with it the changes you made while it played: the
+volume you set, the branch you added. [`await player.persist(path)`](reference.md#mixtape.Player.persist)
+and `mixtape run --edits FILE` keep the changes in a file, a moment after each one, and make
+them again when a player starts with the same file.
+
+This program makes two changes in a player and lets it go, as a crash would. A second player of
+the same pipeline reads the file, and makes them again:
+
+```python
+--8<-- "examples/live_persist.py:persist"
+```
+
+`persist` returns `{"label"}` for each change it made again, in order. Call it in NULL or READY,
+before any change, as `async with` leaves the player: after that, an
+[`EditsError`](reference.md#mixtape.exceptions.EditsError) says so.
+
+### From the command line { #persist-cli }
+
+`mixtape run --edits FILE` does the same. Here a run is killed with `SIGKILL`, which gives it no
+chance to clean up, and started again with the same command. The second run says what it made
+again, and its history has both changes, applied:
+
+```console
+$ rm -f /tmp/edits.json /tmp/run.log
+$ mixtape run --http 8047 --edits /tmp/edits.json "audiotestsrc is-live=true ! volume name=vol ! fakesink name=sink" 2> /tmp/run.log &
+$ until grep -q Serving /tmp/run.log || ! kill -0 $!; do sleep 0.2; done
+$ mixtape call 8047 insert "element=audioamplify name=amp amplification=2" after=vol
+$ mixtape set 8047 amp.amplification=4
+$ sleep 1; kill -KILL $!; wait $! 2>/dev/null
+$ mixtape run --http 8047 --edits /tmp/edits.json "audiotestsrc is-live=true ! volume name=vol ! fakesink name=sink" 2> /tmp/run.log &
+$ until grep -q Serving /tmp/run.log || ! kill -0 $!; do sleep 0.2; done
+$ cat /tmp/run.log
+$ curl -s 127.0.0.1:8047/api/history | grep -o '"label":"[^"]*"'
+$ mixtape get 8047 amp.amplification
+$ kill -INT $!; wait
+["amp"]
+Made 2 saved changes again
+Serving on http://127.0.0.1:8047
+"label":"insert amp after vol"
+"label":"set amp.amplification"
+4.0
+```
+
+The notice is on stderr, for a person: with `--json` it is not printed. Both changes are applied
+in the history, so `undo` goes on from there.
+
+### What the file keeps { #persist-file }
+
+The file is the player's applied changes, as JSON
+([`EditsSpec`](reference.md#mixtape.spec.EditsSpec)), and the pipeline description they apply to:
+
+- the property sets of the [history](#history), and the five [commands](#commands) that change
+  the topology. A `record=False` set and `mixtape run --set` are not in the history, so they are
+  not in the file;
+- the names exposed, with the `expose` command or the player's `expose=`;
+- not the changes that were undone;
+- in `base`, the changes that the history's 100 no longer holds. They are made again first, and
+  undo does not reach them, as before the restart.
+
+The file is saved 0.2 s after a change, with the changes that came meanwhile, so a slider that is
+dragged is one write. It is written whole to `FILE.tmp` and renamed over `FILE`: a crash during a
+save leaves the file as it was, and a crash within the 0.2 s loses that change. A teardown saves
+at once.
+
+Only the owner can read it (mode 0600). Values are saved as they are, including a stream key, or
+a password in a URI, that you set live: `GET /api/history` shows them already. Treat the file as
+a secret.
+
+One player at a time keeps a file. A lock on `FILE.lock`, beside it, says so, and a second
+player gets an `EditsError`, "Another player keeps its changes in FILE". The lock goes with the
+process; the empty file stays.
+
+### What is made again { #persist-restore }
+
+When `FILE` exists, `persist` makes its changes again in order, while the pipeline is stopped, and
+the player records them: `undo` steps back through them. With `mixtape run`, they come after
+`--set`, so a change made live wins over a `--set` of the same property.
+
+A change that fails, and those after it, wait until the pipeline first plays, and are tried
+once more. A set of an element that a `decodebin` makes as it starts can only be made then. One
+that fails again is dropped with a warning, along with those after it. A change is tried when
+the pipeline plays and no other change is under way: one refused for the moment, while it is
+paused or another runs, waits. `persist` returns an `"error"` for each that waits, and
+`mixtape run` says so: `Made 2 saved changes again, 1 wait for the pipeline to play`.
+
+While they wait, the file keeps the waiting changes. While one is tried, it leaves it and those
+after it out, and puts back each one that is made: a change that crashes the process when it is
+tried counts as failing again, and is lost with those after it. The next start does not make
+it, and crash, again.
+
+### What does not come back { #persist-not }
+
+The file is configuration, not execution. The buffers, a live stream, the state of an encoder and
+the play position start fresh, as in any new run. Two things follow that you may not expect:
+
+- a `branch` that ends in `filesink location=X` opens `X` again, and truncates it when the
+  pipeline plays: the file of the run that crashed is gone. Branch to a new name each run, or
+  copy it first;
+- `--feature perf,out=DIR` replaces the results that the previous run left in `DIR`. Give each
+  run its own `DIR` to keep the crashed run's.
+
+### A file for another pipeline { #persist-refused }
+
+The changes apply to the pipeline they were made in, so the file records its description, and a
+player with another one refuses the file with an `EditsError`, `edits_error` in
+[`--json`](cli.md#json-errors), and exit status 2. The file is left as it is:
+
+```console
+$ rm -f /tmp/edits.json
+$ mixtape run --edits /tmp/edits.json "audiotestsrc num-buffers=3 ! fakesink"
+$ mixtape run --edits /tmp/edits.json "audiotestsrc num-buffers=5 ! fakesink"; echo "exit status $?"
+error: /tmp/edits.json has the changes of another pipeline, 'audiotestsrc num-buffers=3 ! fakesink', not 'audiotestsrc num-buffers=5 ! fakesink': delete it to start again, or keep these changes in another file
+exit status 2
+```
+
+The descriptions must be the same string, so a change to the pipeline in your service needs a
+new file, or the old one deleted. A file that is not one of `persist`'s, or cannot be read, is
+refused the same way.
+
+### Restart it after a crash { #persist-supervisor }
+
+mixtape does not restart itself. That is the job of a supervisor, the program that starts it and
+starts it again when it dies: systemd on Linux, launchd on macOS.
+
+The service has to restart after a crash, a signal such as `SIGSEGV`, and not after an exit
+status. Without `--http`, a pipeline error exits 1, and a change that breaks the pipeline would
+be made again at every start and break it again: a loop. With `--http`, the server stays up
+after an error, so you can fix it from the page. If a saved change crashes the process at every
+start, delete the file to start from the description again. With systemd, `Restart=on-abnormal` is that, and
+`RestartPreventExitStatus=2` keeps the refusal above from restarting if you change `Restart` to
+`on-failure` or `always`. `StateDirectory=mixtape` makes `/var/lib/mixtape` for the file. Save
+it as `/etc/systemd/system/mixtape.service`, and start it with `systemctl enable --now mixtape`:
+
+```ini
+--8<-- "examples/supervisor/mixtape.service"
+```
+
+With launchd, `KeepAlive` with `Crashed` true restarts the job when it exits because of a signal
+that is typically a crash, such as `SIGSEGV`, and not otherwise. Make the folder of the file
+first (`mkdir -p /usr/local/var/mixtape`), save this as
+`~/Library/LaunchAgents/com.example.mixtape.plist`, and load it with
+`launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.example.mixtape.plist`:
+
+```xml
+--8<-- "examples/supervisor/com.example.mixtape.plist"
+```
+
 ## The assistant { #assistant }
 
 The [assistant](assistant.md) can run these commands. It asks first: every command that is not

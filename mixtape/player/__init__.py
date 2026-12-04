@@ -7,8 +7,10 @@ import functools
 import importlib
 import inspect
 import logging
+import os
 import warnings
 from collections.abc import Callable, Coroutine, Iterable, Mapping, Sequence
+from pathlib import Path
 from types import MappingProxyType
 from typing import Any, ClassVar, Self
 
@@ -21,6 +23,7 @@ from pydantic import NonNegativeFloat, ValidationError
 from .. import events, hints
 from ..exceptions import (
     CommandError,
+    EditsError,
     FeatureError,
     InvalidValueError,
     MixTapeError,
@@ -44,6 +47,7 @@ from ..spec import GraphSpec, HistorySpec, PlayerSpec
 from .build import ModelBuilder
 from .bus import Bus, MessageCallback
 from .history import History, origin
+from .persist import Edits
 from .state import StateMachine
 from .topology import Editor
 from .watch import Watcher
@@ -145,6 +149,7 @@ class Player:
         self._watch = Watcher(self, self._model)
         self._history = History(self)
         self._editor = Editor(self)
+        self._persisted: Edits | None = None  # the file `persist` keeps the changes in
         self._attached: list[Feature] = []  # in the order they attached
         for alias in self._declarations().props.values():
             self._model.locate(alias.target, exposed=False)  # a typo fails here
@@ -290,6 +295,7 @@ class Player:
         except RuntimeError as exc:
             raise PlayerNotConfigured("setup needs a running asyncio loop") from exc
         if self._loop is not None and self._loop.is_closed():
+            self._close_persisted()  # its timers died with it
             self._detach_features()  # they were attached to it
             self._loop = None  # the loop died without a teardown
             self._bus.release()
@@ -342,6 +348,7 @@ class Player:
         self._teardown(null=True)
 
     def _teardown(self, *, null: bool) -> None:
+        self._close_persisted()
         self._watch.disconnect_notify()
         self._watch.disconnect_relinks()
         self._machine.teardown_null(null=null)
@@ -358,6 +365,13 @@ class Player:
         else:
             self._events = events.Broadcast()  # its subscribers died with the loop
         self._machine.clear_reports()
+
+    def _close_persisted(self) -> None:
+        """Save the changes that wait to be, and stop keeping them in the file."""
+        if self._persisted is not None:
+            self._persisted.close()
+            self._persisted = None
+            self._history.base = None
 
     async def __aenter__(self) -> Self:
         self.setup()
@@ -473,6 +487,8 @@ class Player:
         comes, as on the next play."""
         self._model.expose(element)
         self._shape_changed()  # publishes ModelChanged, and its property changes from now
+        if self._persisted is not None:
+            self._persisted.changed()
 
     @command(when=lambda self: self._history.undo_refusal() or True)
     async def undo(self) -> str:
@@ -560,6 +576,46 @@ class Player:
         Returns `{"label": ...}` for each change, with `"error"` for those that stay."""
         self.setup()
         return await self._history.revert(origin)
+
+    async def persist(self, path: str | os.PathLike[str]) -> list[dict[str, Any]]:
+        """Keep the changes in the file `path`, to make them again on the next start: after a
+        crash of the process, or a restart.
+
+        When the file exists, its changes are made again first, in order: the property sets
+        and the changes to the topology that were applied, and the names exposed. A change
+        that fails, and those after it, wait until the pipeline plays, and are tried once more
+        then: one to a pad that a decodebin makes as it starts can only be made then. Those
+        that fail again are dropped, with a warning.
+
+        From then on the file is saved a moment after every change, until the player is torn
+        down, readable by its owner only. Undone changes are not saved. One player at a time
+        keeps its changes in a file, which a lock beside it, `path.lock`, says.
+
+        Call it in NULL or READY, before any change: after the values that the player starts
+        with, which the changes may set again. Raises
+        [`EditsError`][mixtape.exceptions.EditsError] when the file is for another
+        description, cannot be read, or another player keeps it.
+
+        Returns `{"label": ...}` for each saved change, with `"error"` for those that wait."""
+        self.setup()
+        if self._persisted is not None:
+            raise EditsError(f"The player keeps its changes in {self._persisted.path} already")
+        if self.state not in (Gst.State.NULL, Gst.State.READY) or self._history.applied():
+            raise EditsError("Keep the changes from the start: in NULL or READY, before any")
+        edits = Edits(self, Path(path))
+        saved = edits.open()
+        self._persisted = edits
+        self._history.base = []
+        if saved is None:
+            edits.save()  # the description it is for, from now on
+            return []
+        try:
+            return await edits.restore(saved)
+        except BaseException:
+            self._persisted = None
+            self._history.base = None
+            edits.close(save=False)
+            raise
 
     async def send_eos(self, timeout: float | None = None) -> None:
         """Send an EOS event and wait for the EOS message it causes."""

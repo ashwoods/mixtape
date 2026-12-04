@@ -105,3 +105,15 @@ class CommandError(ModelError):
     """A command could not do what was asked, or cannot run now"""
 
     code = "command_failed"
+
+
+class EditsError(ModelError):
+    """The changes saved in a file cannot be kept there: the file is for another pipeline
+    description, cannot be read, or another player keeps it"""
+
+    code = "edits_error"
+
+    def __init__(self, message: str, *, hint: str | None = None) -> None:
+        super().__init__(message)
+        self.hint = hint
+        """What to do about it, when there is something"""

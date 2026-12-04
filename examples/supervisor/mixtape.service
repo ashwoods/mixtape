@@ -1,0 +1,12 @@
+[Unit]
+Description=mixtape pipeline
+
+[Service]
+ExecStart=/opt/mixtape/.venv/bin/mixtape run --http 8047 --edits /var/lib/mixtape/edits.json "audiotestsrc is-live=true ! volume name=vol ! autoaudiosink"
+StateDirectory=mixtape
+Restart=on-abnormal
+RestartPreventExitStatus=2
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

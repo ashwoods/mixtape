@@ -83,6 +83,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   change they step through. They are disabled, with the reason, while the pipeline is paused, and
   a refused edit shows its reason. `insert`, `remove`, `replace`, `branch`, `prune`, `undo` and
   `redo` no longer have a form in the page's Commands column.
+- `await Player.persist(path)` and `mixtape run --edits FILE` keep the player's changes across
+  restarts. The applied changes of the history (property sets and the five topology edits) and
+  the names exposed with `expose` are saved in a JSON file, `EditsSpec`, 0.2 s after each
+  change: whole, to `FILE.tmp` and then renamed over `FILE`, readable by its owner only, with
+  a lock on `FILE.lock` so that one player keeps a file. Undone changes are not saved, and the
+  changes past the history's 100 are kept in `base`. When the file exists, they are made again
+  in order while the pipeline is stopped, after `--set`; a change that fails, and those after
+  it, wait until the pipeline plays and are tried once more, then dropped with a warning.
+  `mixtape run` prints `Made N saved changes again` on stderr (not with `--json`). A file saved
+  for another pipeline description, one that cannot be read, or one that another player keeps
+  raises `EditsError` (`edits_error`, exit status 2), and the file is left as it is. It keeps
+  configuration, not execution: buffers, the play position and a `filesink`'s file start fresh.
+  The docs have a systemd unit and a launchd job that restart `mixtape run` after a crash.
 
 ### Changed
 - The assistant's changes are the history's, with the origin `assistant`: its undo reverts

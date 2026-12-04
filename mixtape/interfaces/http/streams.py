@@ -15,7 +15,7 @@ i64 big-endian running time in µs, a u32 big-endian duration in µs and the pay
 
 The server closes with 1008 for an element that is unknown or no `mixtapesink`, a bad option,
 or a viewer the element refused (its warning says why); with 1001 when the element ends the
-stream (it left NULL, or its pad was released); and with 1013 when the client stays more than
+stream (it went to NULL, or its pad was released); and with 1013 when the client stays more than
 `SEND_TIMEOUT` seconds on one message. The element drops what a slow viewer cannot take, so
 this is rare; one message at a time is held in memory. A client that leaves is dropped from the
 element at once.

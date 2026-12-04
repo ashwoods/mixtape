@@ -2,7 +2,7 @@
 name = "gst-plugin-mixtape"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.92"
 license = "MIT"
 description = "mixtapesink: watch a GStreamer pipeline's video and audio on mixtape's control page"
 repository = "https://github.com/ashwoods/mixtape"

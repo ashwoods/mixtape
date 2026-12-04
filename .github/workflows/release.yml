@@ -32,8 +32,13 @@ jobs:
           version: "0.13.7"
           enable-cache: false
 
+      # The sink's version and the extra's pin too: mixtape on PyPI must never name a sink that
+      # this release cannot publish.
       - name: Check the tag is the version
-        run: test "$(uv version --short)" = "$GITHUB_REF_NAME"
+        run: |
+          test "$(uv version --short)" = "$GITHUB_REF_NAME"
+          test "$(uv version --project sink --short)" = "$GITHUB_REF_NAME"
+          grep -qF "\"mixtape-sink==$GITHUB_REF_NAME\"" pyproject.toml
 
       # No GStreamer needed: hatchling only packs the files.
       - name: Build

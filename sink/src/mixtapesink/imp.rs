@@ -385,18 +385,18 @@ impl MixtapeSink {
         };
         let key = !buffer.flags().contains(gst::BufferFlags::DELTA_UNIT);
         let mut state = self.lock();
-        if key {
-            if let (Some(codec), Some(width), Some(height)) = (
+        if key
+            && let (Some(codec), Some(width), Some(height)) = (
                 protocol::h264_codec(&map),
                 caps_int(sample, "width"),
                 caps_int(sample, "height"),
-            ) {
-                state.h264 = Some(VideoConfig {
-                    codec,
-                    width,
-                    height,
-                });
-            }
+            )
+        {
+            state.h264 = Some(VideoConfig {
+                codec,
+                width,
+                height,
+            });
         }
         if state.h264.is_none() {
             return;

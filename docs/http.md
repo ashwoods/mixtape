@@ -376,7 +376,7 @@ The server closes the socket with a reason, and a code that says whose side it i
 | Code | When |
 |---|---|
 | 1008 | an element that is unknown or is no `mixtapesink`, a bad option, or a viewer that the element refused, as when there is no H.264 encoder (its warning says why) |
-| 1001 | the element ends the stream: it left NULL, or its pad was released |
+| 1001 | the element ends the stream: it went to NULL, or its pad was released |
 | 1013 | the client took more than 10 s to read one message |
 
 The `Host` and `Origin` of the handshake are checked as for `/api/events` (see

@@ -4,9 +4,11 @@ The GStreamer plugin `mixtape`, with one element, `mixtapesink`. It encodes a
 pipeline's video and audio once and streams them to any number of viewers, each over
 its own Unix socket.
 
+From the repository's root, `scripts/build-sink` builds it and prints the folder to put on
+`GST_PLUGIN_PATH` (not `target/release`, where cargo's `deps/` would load it twice):
+
 ```console
-$ cargo build --release
-$ GST_PLUGIN_PATH=$PWD/target/release gst-inspect-1.0 mixtapesink
+$ GST_PLUGIN_PATH="$(scripts/build-sink)" gst-inspect-1.0 mixtapesink
 ```
 
 ## The element
@@ -16,7 +18,9 @@ each:
 
 - `video` takes `video/x-raw`. Each viewer gets it as H.264 or as JPEG. The H.264
   encoder is the first one installed of `vtenc_h264_hw`, `vtenc_h264`, `x264enc` and
-  `openh264enc`, set up with no B-frames and a keyframe at least every 60 frames.
+  `openh264enc`. VideoToolbox and `x264enc` are set up with no B-frames and a keyframe
+  at least every 60 frames; `openh264enc` keeps its defaults, which have no B-frames.
+  A new viewer gets a keyframe on request with any of them.
 - `audio` takes `audio/x-raw` and is encoded as Opus, at 48 kHz, in 20 ms packets.
 
 Both branches run at the pace of the pipeline clock, so a non-live source plays in

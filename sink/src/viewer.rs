@@ -118,11 +118,11 @@ impl Viewer {
         if q.closed {
             return;
         }
-        if q.audio >= AUDIO_CAP {
-            if let Some(i) = q.messages.iter().position(|(k, _)| *k == protocol::AUDIO) {
-                q.messages.remove(i);
-                q.audio -= 1;
-            }
+        if q.audio >= AUDIO_CAP
+            && let Some(i) = q.messages.iter().position(|(k, _)| *k == protocol::AUDIO)
+        {
+            q.messages.remove(i);
+            q.audio -= 1;
         }
         q.push_config(config);
         q.messages.push_back((protocol::AUDIO, message.clone()));

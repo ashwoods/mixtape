@@ -1,9 +1,11 @@
 #!/bin/sh
 # Install mixtape, a Python framework for GStreamer pipelines: https://shashi.to/mixtape/
 #
-#   curl -LsSf https://shashi.to/mixtape/install.sh | sh
+#   curl --proto '=https' --tlsv1.2 -LsSf https://shashi.to/mixtape/install.sh | sh
 #
-# Read it first with `curl -LsSf https://shashi.to/mixtape/install.sh | less`.
+# Read it first with `curl --proto '=https' --tlsv1.2 -LsSf https://shashi.to/mixtape/install.sh | less`.
+# Each GitHub release attaches this script with its provenance: `gh attestation verify install.sh
+# --repo ashwoods/mixtape` checks a copy came from the release workflow of ashwoods/mixtape.
 #
 # What it does:
 #   1. Installs uv (https://docs.astral.sh/uv/) with astral's installer, only when `uv` is not
@@ -16,8 +18,9 @@
 # It never runs sudo and never asks a question.
 #
 # Environment variables:
-#   MIXTAPE_VERSION         the version to install (default: the latest release). Running the
-#                           script again installs it again, or moves an older install to the latest.
+#   MIXTAPE_VERSION         the version to install (default: the release this script comes
+#                           with; the newest on PyPI in a checkout). Running the script again
+#                           installs it again, which is how mixtape is upgraded.
 #   MIXTAPE_EXTRAS          the extras to install, comma separated (default: http); "" for none.
 #   MIXTAPE_NO_MODIFY_PATH  set it to leave your shell's startup files alone (no
 #                           `uv tool update-shell`; astral's installer gets UV_NO_MODIFY_PATH=1).
@@ -25,7 +28,7 @@ set -eu
 
 # Everything runs from `main`, called on the last line: a truncated download runs nothing.
 main() {
-    version="${MIXTAPE_VERSION:-latest}"
+    version="${MIXTAPE_VERSION:-latest}" # a release stamps its version here (release.yml)
     extras="${MIXTAPE_EXTRAS-http}"
     case "$(uname -s)" in
         Darwin)
@@ -60,7 +63,7 @@ main() {
     warm_up "$bin"
     path_note="Add $bin to your PATH to run it."
     if [ -z "${MIXTAPE_NO_MODIFY_PATH:-}" ]; then
-        uv tool update-shell
+        uv tool update-shell --quiet
         path_note="Open a new terminal to have it on your PATH."
     fi
 
@@ -68,7 +71,9 @@ main() {
     say "mixtape is installed. $path_note"
     say ""
     say "Try it:         mixtape run \"videotestsrc num-buffers=60 ! fakesink\" && echo done"
-    say "Upgrade it:     uv tool upgrade mixtape"
+    again="curl --proto '=https' --tlsv1.2 -LsSf https://shashi.to/mixtape/install.sh |"
+    [ -z "${MIXTAPE_EXTRAS+set}" ] || again="$again env MIXTAPE_EXTRAS=$MIXTAPE_EXTRAS"
+    say "Upgrade it:     $again sh"
     say "Uninstall it:   uv tool uninstall mixtape"
 }
 
@@ -103,7 +108,8 @@ ensure_uv() {
     command -v uv >/dev/null 2>&1 && return
     say "Installing uv (https://astral.sh/uv/install.sh)"
     [ -z "${MIXTAPE_NO_MODIFY_PATH:-}" ] || export UV_NO_MODIFY_PATH=1
-    curl -LsSf https://astral.sh/uv/install.sh | env UV_PRINT_QUIET=1 sh
+    curl --proto '=https' --tlsv1.2 -LsSf https://astral.sh/uv/install.sh |
+        env UV_PRINT_QUIET=1 sh
     # The installer puts uv here; this shell's PATH does not have it yet.
     PATH="${XDG_BIN_HOME:-$HOME/.local/bin}:$PATH"
     command -v uv >/dev/null 2>&1 || die "uv was installed but is not on PATH."
@@ -119,7 +125,8 @@ warm_up() { # BIN
         return
     fi
     # A release without the `gst` extra has no GStreamer on macOS.
-    if [ "$(uname -s)" = Darwin ] && ! "$(uv tool dir)/mixtape/bin/python" -c 'import gi' 2>/dev/null; then
+    if [ "$(uname -s)" = Darwin ] &&
+        ! "$(uv tool dir)/mixtape/bin/python" -c 'import gi' 2>/dev/null; then
         uv tool uninstall mixtape
         rm -f "$log"
         die "This mixtape release has no GStreamer for macOS yet, so it is removed again." \

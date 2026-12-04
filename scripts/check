@@ -10,6 +10,7 @@
 # `-k PATH`, a value with a `/` or a `.py` file (with `::test` or not), runs that path instead of
 # selecting by name: a test runner's filter comes as `-k`, and a path there would select nothing.
 #
+# With shellcheck on PATH, --lint also checks the installer, docs/install.sh (POSIX sh).
 # With cargo on PATH, --lint also runs cargo fmt and clippy in sink/ (the Rust plugin
 # mixtapesink), --tests runs cargo test, and --tests and --docs build the plugin first
 # (scripts/build-sink) and put it on GST_PLUGIN_PATH for pytest. Without cargo the tests of
@@ -118,6 +119,11 @@ if (( lint )); then
   uv run --no-sync mypy
   if has_cargo; then
     (cd sink && cargo fmt --check && cargo clippy --all-targets -- -D warnings)
+  fi
+  if command -v shellcheck >/dev/null; then
+    shellcheck -s sh docs/install.sh
+  else
+    echo "No shellcheck: docs/install.sh is not checked." >&2
   fi
 fi
 

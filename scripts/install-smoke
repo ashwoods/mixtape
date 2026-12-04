@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Try docs/install.sh the way a new user runs it, against a wheel built from this checkout
+# (UV_FIND_LINKS and MIXTAPE_VERSION), not PyPI: on a bare Ubuntu 24.04 in Docker, as a user with
+# a clean HOME and no uv. It runs the script without GStreamer (it must exit 1 and print the apt
+# command, installing nothing), runs that apt command, installs, runs the first-run command
+# of the README from a new login shell, and uninstalls.
+#
+#   scripts/install-smoke
+set -euo pipefail
+cd "$(dirname "$0")/.."
+# in dist/ (git ignores it, and Docker shares the checkout), not in /tmp
+mkdir -p dist
+tmp="$(mktemp -d "$PWD/dist/install-smoke.XXXXXX")"
+trap 'rm -rf "$tmp"' EXIT
+
+uv build --quiet --wheel --out-dir "$tmp"
+wheel="$(basename "$tmp"/*.whl)" # mixtape-0.9.1.dev0-py3-none-any.whl
+version="$(cut -d- -f2 <<<"$wheel")"
+echo "install-smoke: docs/install.sh, mixtape $version from $wheel"
+
+docker run --rm \
+  -v "$PWD/docs/install.sh:/install.sh:ro" -v "$tmp:/dist:ro" \
+  -e "MIXTAPE_VERSION=$version" -e DEBIAN_FRONTEND=noninteractive \
+  ubuntu:24.04 bash -eu -c '
+mkdir /smoke && cp -r /install.sh /dist /smoke && chmod -R a+rX /smoke
+useradd --create-home tester
+as_tester() { runuser -u tester -- env -i HOME=/home/tester PATH=/usr/local/bin:/usr/bin:/bin "$@"; }
+
+echo "== without GStreamer: exit 1, the apt command, nothing installed"
+status=0
+as_tester sh /smoke/install.sh >/tmp/bare.txt 2>&1 || status=$?
+cat /tmp/bare.txt
+[ "$status" -eq 1 ]
+grep -q "^  sudo apt install python3-gi" /tmp/bare.txt
+[ -z "$(ls -A /home/tester/.local 2>/dev/null)" ]
+
+echo "== the apt command it printed"
+sed -n "/^  sudo apt install/,/plugins-good\$/p" /tmp/bare.txt | sed "s/^ *sudo apt install/apt install -y/" >/tmp/apt.sh
+cat /tmp/apt.sh
+apt-get update -qq && apt-get install -y -qq curl ca-certificates >/dev/null
+sh /tmp/apt.sh >/dev/null
+
+echo "== the installer, from the wheel"
+as_tester env UV_FIND_LINKS=/smoke/dist MIXTAPE_VERSION="$MIXTAPE_VERSION" sh /smoke/install.sh
+
+echo "== a new login shell"
+as_tester bash -lc "mixtape --version && mixtape run \"videotestsrc num-buffers=60 ! fakesink\" && echo done" | tee /tmp/run.txt
+grep -qx done /tmp/run.txt
+as_tester bash -lc "uv tool uninstall mixtape"
+as_tester bash -lc "! command -v mixtape"
+echo "install-smoke ok"
+'

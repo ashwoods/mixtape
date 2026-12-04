@@ -24,6 +24,15 @@ SAMPLES: list[Sample] = [
     ),
     run(
         PAGE,
+        "serve-studio-preview",
+        "^mixtape run --http 8047 examples/studio_preview.py:StudioPreview",
+        hangs=True,
+        timeout=6,
+        exact=True,
+        elements=("mixtapesink",),
+    ),
+    run(
+        PAGE,
         "reads",
         "--set vol.volume=0.25",
         expect=(

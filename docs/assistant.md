@@ -147,8 +147,7 @@ A new chat shows three questions to start from, such as "Why is a queue filling 
 ![The control page with the assistant panel open and empty: a line that says to ask about the running pipeline, three suggested questions, and the box to type in](images/assistant.png)
 
 After a question, the turn is on the page. Here the question was "The ticks are too loud, turn
-them down a bit", answered by a scripted model, which needs no key, so only the shape of a turn
-is real. In the panel, each call is a line with its result behind it (`GET /api/properties`,
+them down a bit", and a scripted model stood in for a real one. In the panel, each call is a line with its result behind it (`GET /api/properties`,
 `PATCH /api/properties` with `gain: 0.4`), the answer follows, and the blue banner counts the
 changes, with *Undo all*. In the page, *Undo set gain* in the graph's header names the change,
 and the `gain` slider has moved to 0.4:

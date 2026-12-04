@@ -48,6 +48,8 @@ $ scripts/check --lint --docs
 ```
 
 The remaining arguments go to pytest: `scripts/check -k eos`, or `scripts/check --tests -k eos`.
+A `-k` with a path, `-k tests/test_eos.py` or `-k tests/test_eos.py::test_name`, runs that
+path, as a test runner's filter means it.
 
 pytest runs on up to 4 xdist workers. For one worker, for example with `--pdb` or `-s`, pass
 `-n 0`: `scripts/check --tests -n 0 -s -k eos`. The samples in `perf.md` and
@@ -157,10 +159,12 @@ For the maintainer. Release only when you decide to. The steps, as 0.7.0 and 0.8
    as in `## 0.8.0 (2026-11-17)`.
 3. Land both on `main`, push, and wait for CI to pass on that commit. `scripts/ci-status`
    prints one line per job of its CI and docs runs, and exits 0 when every job passed, 1 when
-   one failed and 8 while one is still running:
+   one failed, 4 when a job never got a runner (marked ↻; run it again with the command its
+   line shows, `gh run rerun <run> --failed`) and 8 while one is still running. `--wait` asks
+   again every 30 seconds until no job is running:
 
    ```console
-   $ until scripts/ci-status <sha>; [[ $? != 8 ]]; do sleep 30; done
+   $ scripts/ci-status --wait <sha>
    ```
 
 4. Tag that commit, with no `v` (`0.7.0`, `0.8.0`), and push the tag:

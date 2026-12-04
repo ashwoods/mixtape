@@ -1,19 +1,44 @@
 #!/usr/bin/env bash
-# Where GitHub Actions is with a commit: one line per job of its CI and docs runs, and at once,
-# without waiting for them.
+# Where GitHub Actions is with a commit: one line per job of its CI and docs runs.
 #
-#   scripts/ci-status [COMMIT]
+#   scripts/ci-status [--wait] [COMMIT]
 #
 # COMMIT defaults to HEAD. Exits 0 once every job has passed, 1 when one failed or was
-# cancelled, and 8 while one is still queued or running, a workflow has no run yet, or `gh` could
-# not reach GitHub (as `gh pr checks` does), so a loop can poll it:
+# cancelled, 4 when the only trouble is a job GitHub never gave a runner (cancelled before its
+# first step, "The job was not acquired by Runner…"), and 8 while one is still queued or
+# running, a workflow has no run yet, or `gh` could not reach GitHub (as `gh pr checks` does).
 #
-#   until scripts/ci-status; [[ $? != 8 ]]; do sleep 30; done
+# A job without a runner is marked ↻ with the command that runs it again,
+# `gh run rerun <run> --failed`: it never ran, so running it again is no retry of a failure.
+#
+# It answers at once. With --wait it asks again every 30 seconds while the answer is 8, printing
+# the jobs whenever one of them changes, and exits with the first other answer.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+wait=0
+if [[ "${1:-}" == --wait ]]; then
+  wait=1
+  shift
+fi
 sha="$(git rev-parse --verify "${1:-HEAD}^{commit}")"
 repo="${MIXTAPE_REPO:-ashwoods/mixtape}"
+
+if (( wait )); then
+  last=""
+  while true; do
+    status=0
+    out="$("$PWD/scripts/ci-status" "$sha" 2>&1)" || status=$?
+    # the times of running jobs change at every look: print when anything else does
+    seen="$(sed -E 's/[0-9]+m[0-9]{2}s//; s/ +/ /g' <<<"$out")"
+    if [[ "$seen" != "$last" || $status != 8 ]]; then
+      printf '%s\n' "$out"
+      last="$seen"
+    fi
+    (( status == 8 )) || exit "$status"
+    sleep 30
+  done
+fi
 
 # a failing `gh` (the network, the API) is a status not known yet
 gh_() {
@@ -42,9 +67,11 @@ for workflow in CI docs; do
     continue
   fi
   # one line per job, or one for the run while it has none: queued before GitHub made them, or
-  # failed to start (an invalid workflow file)
-  lines+="$(gh_ run view "$run" --repo "$repo" --json status,conclusion,url,jobs --jq '
+  # failed to start (an invalid workflow file); a job cancelled before its first step is marked
+  # ? with its id, until its annotations tell whether it ever had a runner
+  jobs="$(gh_ run view "$run" --repo "$repo" --json status,conclusion,url,jobs --jq '
     def mark: if .status != "completed" then "…" elif .conclusion == "success" then "✓"
+              elif .conclusion == "cancelled" and (.steps // []) == [] then "?"
               else "✗" end;
     def state: if .status != "completed" then .status else .conclusion end;
     def took: if .startedAt == "0001-01-01T00:00:00Z" or .startedAt == null then "-"
@@ -54,12 +81,25 @@ for workflow in CI docs; do
                                            | if length < 2 then "0" + . else . end)s")
               end;
     [.jobs[] | select(.conclusion != "skipped")] as $jobs
-    | if $jobs == [] then ["'"$order"'", mark, "'"$workflow"'", state, "-", .url]
+    | if $jobs == [] then ["'"$order"'", (mark | if . == "?" then "✗" else . end), "'"$workflow"'",
+                           state, "-", .url, "-"]
       else $jobs[] | ["'"$order"'", mark,
                       (if "'"$workflow"'" == "CI" then .name else "docs " + .name end),
-                      state, took, .url]
+                      state, took, .url, .databaseId]
       end
-    | @tsv')"$'\n'
+    | @tsv')"
+  while IFS=$'\t' read -r order mark name state took url job; do
+    if [[ $mark == "?" ]]; then
+      mark="✗"
+      # GitHub's annotation when no runner took the job in time (macOS runners run short)
+      unacquired="$(gh_ api "repos/$repo/check-runs/$job/annotations" \
+        --jq 'any(.[]; .message | startswith("The job was not acquired by Runner"))')"
+      if [[ $unacquired == true ]]; then
+        mark="↻" state="runner capacity: gh run rerun $run --failed"
+      fi
+    fi
+    lines+="$order"$'\t'"$mark"$'\t'"$name"$'\t'"$state"$'\t'"$took"$'\t'"$url"$'\n'
+  done <<<"$jobs"
 done
 
 echo "${sha:0:7}:"
@@ -70,4 +110,6 @@ if grep -q $'\t✗\t' <<<"$lines"; then
   exit 1
 elif grep -q $'\t…\t' <<<"$lines"; then
   exit 8
+elif grep -q $'\t↻\t' <<<"$lines"; then
+  exit 4
 fi

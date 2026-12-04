@@ -433,12 +433,12 @@ again, and its history has both changes, applied:
 ```console
 $ rm -f /tmp/edits.json /tmp/run.log
 $ mixtape run --http 8047 --edits /tmp/edits.json "audiotestsrc is-live=true ! volume name=vol ! fakesink name=sink" 2> /tmp/run.log &
-$ until grep -q Serving /tmp/run.log || ! kill -0 $!; do sleep 0.2; done
+$ until grep -qs Serving /tmp/run.log || ! kill -0 $!; do sleep 0.2; done
 $ mixtape call 8047 insert "element=audioamplify name=amp amplification=2" after=vol
 $ mixtape set 8047 amp.amplification=4
-$ sleep 1; kill -KILL $!; wait $! 2>/dev/null
+$ sleep 1; kill -KILL $!; wait $! 2>/dev/null; rm /tmp/run.log
 $ mixtape run --http 8047 --edits /tmp/edits.json "audiotestsrc is-live=true ! volume name=vol ! fakesink name=sink" 2> /tmp/run.log &
-$ until grep -q Serving /tmp/run.log || ! kill -0 $!; do sleep 0.2; done
+$ until grep -qs Serving /tmp/run.log || ! kill -0 $!; do sleep 0.2; done
 $ cat /tmp/run.log
 $ curl -s 127.0.0.1:8047/api/history | grep -o '"label":"[^"]*"'
 $ mixtape get 8047 amp.amplification

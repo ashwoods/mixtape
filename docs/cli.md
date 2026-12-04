@@ -623,7 +623,7 @@ $ mixtape run --http 8047 --json "audiotestsrc is-live=true ! fakesink" > /tmp/r
 $ server=$!
 $ until [ -s /tmp/ready ] || ! kill -0 $server; do sleep 0.2; done
 $ mixtape watch 8047 > /tmp/events &
-$ until grep -q '"graph"' /tmp/events || ! kill -0 $!; do sleep 0.2; done
+$ until grep -qs '"graph"' /tmp/events || ! kill -0 $!; do sleep 0.2; done
 $ kill -INT $server; wait
 $ grep -o -E '^\{"type": "(model|values|graph|eos)"' /tmp/events
 {"type": "model"

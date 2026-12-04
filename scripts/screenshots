@@ -337,10 +337,12 @@ async def graph_edit(path: Path, tab: Callable[[], Awaitable[Page]]) -> None:
         await page.wait_for(
             "!document.querySelector('#graph .gedge.pending')", "the links to negotiate"
         )
-        await page.eval(
-            """document.querySelector('.gplus[data-desc="Insert an element between clock and t"]')
-                .dispatchEvent(new MouseEvent("click", {bubbles: true, cancelable: true}))"""
+        plus = (
+            "document.querySelector('.gplus[data-desc=\"Insert an element between vol and amp\"]')"
         )
+        await page.wait_for(plus, "the + of the vol → amp link")
+        click = '.dispatchEvent(new MouseEvent("click", {bubbles: true, cancelable: true}))'
+        await page.eval(plus + click)
         await page.wait_for("document.querySelector('.gpop .chip')", "the insert form")
         await page.eval("new Promise((r) => setTimeout(r, 400))")
         await page.shoot(path, [".graph-sec", ".gpop"], pad=4)  # the form hangs below

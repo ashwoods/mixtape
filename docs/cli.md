@@ -912,8 +912,8 @@ nobody has to authenticate to, `model_deprecated` is an `--assistant` model that
 provider [has retired or will retire](assistant.md#deprecated), and `config_ignored` is a
 `[tool.mixtape]` table that a `mixtape.toml` [in the same folder](config.md#where) hides, or a
 project file that another user owns, and
-`config_settings` is the line `Settings from ./mixtape.toml: …` that a command prints when a file
-changed it.
+`config_settings` is the line `Settings from ./mixtape.toml: …` that a command prints, as this
+warning with `--json`, when a file changed it.
 
 ## Exit status
 

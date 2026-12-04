@@ -138,10 +138,11 @@ In the file above, `inspect` shows every element with `[inspect] expose-all`, an
 For one setting, the first of these that has it wins:
 
 1. a flag on the command line;
-2. the table of the named pipeline, when the target is `@NAME`;
+2. the table of the named pipeline, when the target is `@NAME`: the project's, or else the
+   user's;
 3. the table of the command, `[run]`, `[inspect]` or `[perf.compare]`;
 4. a key at the top of the file;
-5. the user's file, in the same order, [below](#two-files);
+5. the user's table of the command, then the top of the user's file, [below](#two-files);
 6. the option's default.
 
 A flag **replaces** a list from a file, it does not add to it. The file above has
@@ -164,7 +165,8 @@ Variables come into it only to choose the files, [below](#choose), and a flag be
 ### Two files { #two-files }
 
 The user's file ([where it is](#where)) is the lowest layer, below the top of the project's
-file. Each file gives a command its settings in the order above, and the project's wins key by
+file, except a `[pipelines.NAME]` of the user's, which wins over the project's tables when you
+name it. Each file gives a command its settings in the order above, and the project's wins key by
 key. So the project's `timeout` at the top of its file beats a `[run] timeout` in the user's.
 A `[pipelines.NAME]` of the project's replaces the user's of that name whole, it does not add
 to it. `mixtape config` shows which file each setting comes from.
@@ -206,7 +208,8 @@ exit status 124
 Two files can be read, and a project's wins over the user's:
 
 - **The project's file**, the first of these found from the current folder, looking in each
-  folder up to the one that has `.git`, and not above it: a `mixtape.toml`, or a
+  folder up to the one that has `.git`, and not above it (outside a repository, up to `/`; a
+  file that another user owns is passed over with a warning): a `mixtape.toml`, or a
   `pyproject.toml` with a `[tool.mixtape]` table. A `pyproject.toml` has the same keys under
   `[tool.mixtape]`, and its tables are `[tool.mixtape.run]`, `[tool.mixtape.pipelines.NAME]` and
   so on. A `pyproject.toml` that does not name `tool.mixtape` is passed over, even when it is not
@@ -348,7 +351,9 @@ A config file is read without being asked for, so these are what it can do to yo
 
 - **`http` makes `mixtape run` serve until Ctrl-C.** A command that you type with no `--http`
   starts a server when the file has one, and no longer ends at the EOS. The `Settings from` line
-  names `http` when that happens, and `--no-config` turns the file off. Here the `--timeout` is
+  names `http` when that happens, and `--no-config` turns the file off. A file can also set
+  `http = "0.0.0.0:8047"` with `allow-host`, which serves on every interface with no
+  authentication, as the flags do. Here the `--timeout` is
   the flag's, to end the run; without it, the run serves until Ctrl-C:
 
     ```console

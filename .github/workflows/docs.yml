@@ -2,7 +2,9 @@ name: docs
 
 # The site describes the release on PyPI: it is built on every push and pull request, and
 # published once the Release workflow has uploaded a release to PyPI (or by hand, from the
-# Actions tab), so it never tells anyone to install a version PyPI does not have.
+# Actions tab), so it never tells anyone to install a version PyPI does not have. A published
+# site serves the install.sh attached to the latest release (stamped and attested by release.yml)
+# instead of the repository's unstamped copy.
 on:
   push:
     branches: [main]
@@ -24,6 +26,8 @@ jobs:
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v5
         with:
@@ -35,6 +39,26 @@ jobs:
       - run: uv run --locked --only-group docs mkdocs build --strict
         env:
           NO_MKDOCS_2_WARNING: "1"
+      # mkdocs copied docs/install.sh to site/. A published site serves the attested copy
+      # instead, byte for byte. A release from before the asset existed has none: keep the
+      # repository's copy.
+      - name: Serve the latest release's install.sh
+        if: github.event_name == 'workflow_run' || github.event_name == 'workflow_dispatch'
+        run: |
+          tmp="$(mktemp -d)"
+          # the release that triggered this deploy (its tag); by hand, the latest
+          if gh release download ${TAG:+"$TAG"} --repo "$GITHUB_REPOSITORY" --pattern install.sh \
+              --dir "$tmp" 2>"$tmp/err"; then
+            cp "$tmp/install.sh" site/install.sh
+          elif grep -q "no assets match" "$tmp/err"; then
+            echo "::warning::The release has no install.sh asset; serving the repository's unstamped copy."
+          else
+            cat "$tmp/err" >&2
+            exit 1
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.workflow_run.head_branch }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site

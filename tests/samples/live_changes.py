@@ -13,6 +13,13 @@ SAMPLES: list[Sample] = [
     run(PAGE, "http", "127.0.0.1:8047/api/commands/insert", exact=True),
     prints(PAGE, "studio", "examples/studio.py"),
     run(PAGE, "studio-cli", "examples/studio.py:Studio > /tmp/ready", exact=True),
+    run(
+        PAGE,
+        "see-branch",
+        "videobalance saturation=0 ! mixtapesink name=grey",
+        exact=True,
+        elements=("mixtapesink", "videobalance"),
+    ),
     run(PAGE, "cli-edits", "tee name=t ! queue name=q ", exact=True),
     prints(PAGE, "persist", "examples/live_persist.py"),
     run(PAGE, "persist-cli", "mixtape run --http 8047 --edits", exact=True),

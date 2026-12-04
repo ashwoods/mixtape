@@ -135,8 +135,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   no `--system-site-packages`. It downloads about 320 MB, takes about 1 GB for each environment,
   includes the GPL x264 encoder, and its first start in an environment, which builds GStreamer's
   plugin registry, takes 0.5 to 2 minutes: mixtape logs `GStreamer is building its plugin
-  registry: the first start takes up to a few minutes`. Homebrew stays the documented way on
-  macOS, and apt on Linux, which has no wheels. The wheels' `gst-inspect-1.0` fails without a
+  registry: the first start takes up to a few minutes`. The installer uses it on macOS; by
+  hand, Homebrew stays the first way, and apt on Linux, which has no wheels. The wheels' `gst-inspect-1.0` fails without a
   terminal (use `mixtape inspect`), and CI has a job, `macOS (uv wheels)`, beside
   `macOS (Homebrew)`. See [Install](index.md#macos-without-homebrew).
 - `MIXTAPE_GST=wheels scripts/check`, `scripts/wheel-smoke` and `scripts/sink-wheel-smoke` run

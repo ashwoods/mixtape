@@ -235,6 +235,21 @@ def test_http_needs_the_extra(
     )
 
 
+def test_a_missing_extra_of_an_installed_tool_runs_the_installer_again(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    (tmp_path / "uv-receipt.toml").write_text(  # as `uv tool install` writes it
+        '[tool]\nrequirements = [{ name = "mixtape", extras = ["http", "gst"] }]\n'
+    )
+    monkeypatch.setattr(sys, "prefix", str(tmp_path))
+    monkeypatch.setitem(sys.modules, "mixtape.interfaces.assistant", None)
+    assert main(["run", "--http", "8080", "--assistant", "test", "fakesink"]) == 2
+    assert capsys.readouterr().err == (
+        "error: --assistant needs the assistant extra: curl --proto '=https' --tlsv1.2 -LsSf"
+        " https://shashi.to/mixtape/install.sh | env MIXTAPE_EXTRAS=assistant,http sh\n"
+    )
+
+
 def test_http_port_in_use(capsys: pytest.CaptureFixture[str]) -> None:
     with socket.create_server(("127.0.0.1", 0)) as taken:
         port = taken.getsockname()[1]

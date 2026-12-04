@@ -5,6 +5,11 @@ from tests.doc_samples import RUST_TRACERS, Sample, not_run, output, run
 PAGE = "README.md"
 
 SAMPLES: list[Sample] = [
+    not_run(PAGE, "installer", "install.sh | sh", "installs uv and mixtape on this machine"),
+    not_run(PAGE, "installer-extras", "| env MIXTAPE_EXTRAS=", "installs uv and mixtape"),
+    not_run(PAGE, "uninstall", "^uv tool uninstall", "removes mixtape from this machine"),
+    not_run(PAGE, "installer-read", "install.sh | less", "needs a terminal and the network"),
+    not_run(PAGE, "installer-verify", "^gh release download", "needs a release and the network"),
     not_run(PAGE, "brew", "^brew install gstreamer", "installs system packages"),
     not_run(PAGE, "wheels-tool", "^uv tool install", "installs a tool from PyPI"),
     not_run(
@@ -29,6 +34,14 @@ SAMPLES: list[Sample] = [
         timeout=10,
         exact=True,
         elements=RUST_TRACERS,  # perf's warning of a missing one is in the output
+    ),
+    run(
+        PAGE,
+        "studio-preview",
+        "^mixtape run --http 8047 examples/studio_preview.py:StudioPreview",
+        hangs=True,
+        timeout=6,
+        elements=("mixtapesink",),
     ),
     not_run(PAGE, "check", "^scripts/check", "runs this test suite"),
 ]

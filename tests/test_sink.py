@@ -22,6 +22,7 @@ from mixtape import Player
 from mixtape.interfaces.http import serve
 from mixtape.player import ensure_init
 from tests.doc_samples import SCRUBBED
+from tests.examples import EXAMPLES
 
 FIND = (
     "from mixtape.player import ensure_init; ensure_init(); "
@@ -239,6 +240,28 @@ async def test_a_sink_added_while_playing_can_be_watched(Gst: Any, sink: None) -
             assert json.loads(of_kind(seen, CONFIG)[-1][1:])["video"]["width"] == 160
             await viewers_become(player, 1, "late")
         await viewers_become(player, 0, "late")
+
+
+@pytest.mark.asyncio
+@pytest.mark.covers("studio_preview:player")
+async def test_the_studio_preview_streams_both_sinks_with_the_studios_controls(
+    Gst: Any, sink: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.syspath_prepend(str(EXAMPLES))
+    studio = importlib.import_module("studio_preview").StudioPreview
+    player = studio.from_description(studio.description)
+    async with player, serve(player, "127.0.0.1", 0) as listening:
+        await asyncio.wait_for(player.play(), 10)
+        spec = player.describe()
+        assert {"show", "mirror"} <= set(spec.commands) and "gain" in spec.properties
+        url = f"ws://127.0.0.1:{listening.port}/api/streams"
+        for key, width, height in [("screen", 640, 360), ("thumb", 160, 120)]:
+            async with websockets.connect(f"{url}/{key}?video=jpeg") as ws:
+                seen = await messages(ws, lambda m: len(of_kind(m, VIDEO)) >= 1)
+                video = json.loads(of_kind(seen, CONFIG)[-1][1:])["video"]
+                assert (video["width"], video["height"]) == (width, height), key
+        async with websockets.connect(f"{url}/screen") as ws:  # the tone is the screen's sound
+            await messages(ws, lambda m: len(of_kind(m, AUDIO)) >= 1)
 
 
 def run_cli(*args: str) -> subprocess.CompletedProcess[str]:

@@ -215,3 +215,21 @@ jobs:
       - name: The sink's wheel, installed
         timeout-minutes: 10
         run: scripts/sink-wheel-smoke
+
+  # The installer, docs/install.sh, on a bare Ubuntu 24.04 in Docker (a clean HOME, no uv, no
+  # GStreamer): it must refuse and print the apt command, then, with the packages, install the
+  # wheel built here (not PyPI's), run it and uninstall. scripts/install-smoke has the steps.
+  installer:
+    name: Installer (Ubuntu 24.04)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          version: "0.13.7"
+
+      - name: The installer, run
+        timeout-minutes: 15
+        run: scripts/install-smoke

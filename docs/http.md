@@ -120,6 +120,27 @@ Serving on http://127.0.0.1:8047
 - Under the graph, a Preview strip with a live tile for each `mixtapesink` of the pipeline:
   see [Watch a pipeline in the browser](preview.md).
 
+A section of an element opens on a click, and has a control for each property, by its type. This
+is `cam`, a `videotestsrc`: numbers in fields, switches for the booleans and a choice for the
+`pattern`. The properties that differ from their default are blue with a dot, here `pattern` and
+`is-live`, and the header counts them ("2 modified"):
+
+![The section of the element cam, a videotestsrc, open on the control page: number fields for blocksize and num-buffers, switches for typefind, do-timestamp, automatic-eos and is-live, and a choice for pattern; pattern and is-live are blue with a dot, and the header says 2 modified](images/element-props.png)
+
+The Preview strip needs `mixtapesink` (`mixtape[sink]`). This `StudioPreview` is the `Studio`
+with `mixtapesink` for its screen and its thumbnail, so the strip plays both, with the tone as
+the screen's sound:
+
+```console
+$ mixtape run --http 8047 examples/studio_preview.py:StudioPreview
+Serving on http://127.0.0.1:8047
+```
+
+![The top of the control page of StudioPreview: the header says playing, the graph has the tee t feeding the mixtapesinks screen and thumb and the tone through vol into screen, and the Preview strip under it has two live tiles of the test card, screen at 640x360 with an Unmute control and thumb at 160x120](images/studio-preview.png)
+
+Look at the Preview strip: each tile is headed by its sink's name and the size of its picture,
+and only `screen` has Unmute, as only it has sound.
+
 The graph and the element sections follow the pipeline as it changes, a `decodebin`'s elements,
 new pads, links and caps, without a reload. With the `perf` feature (see
 [Measuring performance](perf.md)) the page also draws the metrics, live. With

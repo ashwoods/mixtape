@@ -5,6 +5,11 @@ from tests.doc_samples import Sample, not_run, output, prints, run
 PAGE = "index.md"
 
 SAMPLES: list[Sample] = [
+    not_run(PAGE, "installer", "install.sh | sh", "installs uv and mixtape on this machine"),
+    not_run(PAGE, "installer-extras", "| env MIXTAPE_EXTRAS=", "installs uv and mixtape"),
+    not_run(PAGE, "uninstall", "^uv tool uninstall", "removes mixtape from this machine"),
+    not_run(PAGE, "installer-read", "install.sh | less", "needs a terminal and the network"),
+    not_run(PAGE, "installer-verify", "^gh release download", "needs a release and the network"),
     not_run(PAGE, "brew", "brew install gstreamer", "installs system packages"),
     not_run(PAGE, "apt", "sudo apt install python3-gi", "installs system packages"),
     run(PAGE, "gi", "python3 -c 'import gi; gi.require_version("),
@@ -23,7 +28,7 @@ SAMPLES: list[Sample] = [
     not_run(PAGE, "editable", "^uv pip install -e", "installs the checkout the tests run in"),
     run(PAGE, "first-run", 'mixtape run "videotestsrc num-buffers=60', exact=True),
     run(PAGE, "failure", 'mixtape run "videotestsrc ! nosuchelement"', exact=True),
-    not_run(PAGE, "http", "mixtape run --http 8047", "opens a video window"),
+    not_run(PAGE, "http", "autovideosink", "opens a video window"),
     output(
         PAGE,
         "http-serving",
@@ -32,6 +37,14 @@ SAMPLES: list[Sample] = [
         hangs=True,
         timeout=6,
         exact=True,
+    ),
+    run(
+        PAGE,
+        "studio-preview",
+        "^mixtape run --http 8047 examples/studio_preview.py:StudioPreview",
+        hangs=True,
+        timeout=6,
+        elements=("mixtapesink",),
     ),
     prints(
         PAGE,

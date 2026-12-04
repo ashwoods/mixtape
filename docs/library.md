@@ -253,7 +253,11 @@ This `Recorder` can finish only after it started:
 ```
 
 The [control page](http.md#the-control-page) disables the transport buttons, the seek bar and the
-*Run* button of a command that cannot run, with the reason.
+*Run* button of a command that cannot run, with the reason. This is the Commands section of the
+`Recorder` before it starts: `start` has its *Run*, and `finish` shows its reason, "Not recording",
+in italics, over a *Run* that is faded and cannot be clicked:
+
+![The Commands section of the Recorder's control page: start with a Run button, and finish with the reason Not recording in italics and a faded, disabled Run button](images/commands-unavailable.png)
 
 ## When it goes wrong
 

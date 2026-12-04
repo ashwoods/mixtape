@@ -58,6 +58,67 @@ for serving many pipelines or authenticating clients on a network, or for a prod
 
 ## Install
 
+### Quick install
+
+One command installs mixtape as a [uv] tool, with `mixtape` on your PATH, on macOS and on Linux:
+
+```console
+$ curl --proto '=https' --tlsv1.2 -LsSf https://shashi.to/mixtape/install.sh | sh
+```
+
+It installs uv first, with Astral's installer, only when you do not have it, then mixtape in an
+environment of its own. It runs mixtape once, so that GStreamer builds its plugin registry, which
+takes a few minutes the first time. It never uses `sudo` and never asks a question.
+
+- **macOS:** GStreamer comes from PyPI wheels (mixtape's `gst` extra): a download of about 320 MB,
+  1 GB installed.
+- **Linux:** GStreamer and PyGObject come from apt, on Ubuntu 24.04 or newer or Debian 13 or
+  newer. When they are missing, the installer prints the `apt install` command and exits 1,
+  having installed nothing: run that command, then the installer again.
+
+Three environment variables change what it does. They go to `sh`, after the pipe:
+
+- `MIXTAPE_VERSION`: the version to install. The default is the release the script comes with.
+- `MIXTAPE_EXTRAS`: the extras to install, comma separated. The default is `http`, and what you
+  give replaces it: `http,assistant` for both.
+- `MIXTAPE_NO_MODIFY_PATH`: set it to leave your shell's startup files alone. Add the directory
+  the installer prints to your PATH yourself.
+
+```console
+$ curl --proto '=https' --tlsv1.2 -LsSf https://shashi.to/mixtape/install.sh | env MIXTAPE_EXTRAS=http,assistant sh
+```
+
+To upgrade, run the installer again, with the same variables. To uninstall:
+
+```console
+$ uv tool uninstall mixtape
+```
+
+### Check it before running it
+
+Read the script first, with the same `curl`:
+
+```console
+$ curl --proto '=https' --tlsv1.2 -LsSf https://shashi.to/mixtape/install.sh | less
+```
+
+Each [GitHub release](https://github.com/ashwoods/mixtape/releases) attaches `install.sh` with a
+provenance attestation. With the [GitHub CLI](https://cli.github.com/), download the script and check
+that it came from this repository's release workflow before you run it:
+
+```console
+$ gh release download --repo ashwoods/mixtape --pattern install.sh
+$ gh attestation verify install.sh --repo ashwoods/mixtape \
+    --signer-workflow ashwoods/mixtape/.github/workflows/release.yml
+$ sh install.sh
+```
+
+The same file is at
+`https://github.com/ashwoods/mixtape/releases/latest/download/install.sh`, which does not depend
+on the `shashi.to` domain.
+
+### By hand
+
 `mixtape` needs Python 3.12 or newer, GStreamer and PyGObject (`gi`). The last two come from
 your system, and so does the Python: a system Python of 3.12 or newer means Ubuntu 24.04 or
 newer, or Debian 13 or newer on Linux. On macOS there is a second way, the `gst` extra, which
@@ -67,8 +128,9 @@ installs them from GStreamer's PyPI wheels: [macOS without Homebrew](#macos-with
 `--system-site-packages` lets the venv see them; the `http` extra adds the control page. A
 Python has the bindings when
 `python3 -c 'import gi; gi.require_version("Gst", "1.0"); from gi.repository import Gst; Gst.IteratorError'`
-succeeds. With the system's GStreamer, `uv tool install` and `uvx` cannot run mixtape: their
-venvs do not see the system's packages.
+succeeds. A plain `uv tool install` or `uvx` cannot run mixtape with these packages: their venvs
+do not see the system's packages. The [installer](#quick-install) makes the tool's venv see them
+on Linux, and uses GStreamer's wheels on macOS.
 
 ### macOS
 
@@ -82,8 +144,9 @@ $ uv pip install 'mixtape[http]'
 ### macOS without Homebrew
 
 The `gst` extra installs GStreamer, PyGObject and gst-python from GStreamer's own wheels on PyPI,
-with the plugins mixtape uses, so uv is all you need, and `uv tool install` and `uvx` work. It is
-new: Homebrew above stays the first way, and CI tests both. What it costs:
+with the plugins mixtape uses, so uv is all you need, and `uv tool install` and `uvx` work: it
+is what the [installer](#quick-install) uses on macOS. It is new, and CI tests it beside
+Homebrew. What it costs:
 
 - About 320 MB to download and about 1 GB installed, for each environment.
 - The first start in a new environment takes 0.5 to 2 minutes while GStreamer builds its plugin
@@ -166,10 +229,24 @@ $ mixtape run --http 8047 --feature perf "videotestsrc is-live=true ! queue name
 Serving on http://127.0.0.1:8047
 ```
 
-Open that address for a control page. It is generated from the player's model: this is the
-page of `examples/studio.py`, a `Player` subclass with a test card, a tone and two commands:
+Open that address for a control page. It is generated from the player's model, and with a
+`mixtapesink` in the pipeline, the page also plays what reaches it. This `StudioPreview`, from a
+checkout, is a `Player` subclass with a test card, a tone, two commands and `mixtapesink` for
+its sinks:
 
-![The control page of the Studio player: the graph of its pipeline, the sections of its elements, its commands show and mirror and its properties gain and pattern](https://raw.githubusercontent.com/ashwoods/mixtape/main/docs/images/control-page.png)
+```console
+$ mixtape run --http 8047 examples/studio_preview.py:StudioPreview
+```
+
+Under the graph, the Preview strip plays the picture and the sound live, here the `screen` and
+`thumb` tiles:
+
+![The control page of the StudioPreview player: the graph of its pipeline, a tee feeding the mixtapesinks screen and thumb, and under it the Preview strip with a live tile of a test card for each, screen with an Unmute control for the tone](https://raw.githubusercontent.com/ashwoods/mixtape/main/docs/images/studio-preview.png)
+
+`mixtapesink` is optional (`mixtape[sink]`): [Watch a pipeline in the
+browser](https://shashi.to/mixtape/preview/) installs it, and the
+[HTTP API](https://shashi.to/mixtape/http/#the-control-page) page has the whole control page,
+with its commands and properties.
 
 The [documentation](https://shashi.to/mixtape/) covers the command line,
 writing an application with `Player`, the HTTP API, measuring performance, a WebRTC client and

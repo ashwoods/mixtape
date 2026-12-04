@@ -111,11 +111,17 @@ async def viewers_become(player: Player, count: int, key: str = "s") -> None:
         await asyncio.sleep(0.02)
 
 
-def decoded_size(Gst: Any, access_unit: bytes) -> tuple[int, int] | None:
-    """The size of the picture GStreamer decodes from one H.264 access unit, None for none."""
+def decoded_size(Gst: Any, access_unit: bytes) -> tuple[int, int] | str:
+    """The size of the picture GStreamer decodes from one H.264 access unit, or why none.
+
+    A software decoder when there is one: VideoToolbox's vtdec (GStreamer 1.28) can lose a
+    lone frame at EOS, as its drain pauses the output loop it just resumed before the loop
+    pushed the frame ("No valid frames decoded before end of stream", under load). This
+    checks the sink's stream, not the Mac's decoder."""
+    decoder = next((d for d in ("avdec_h264", "openh264dec") if Gst.ElementFactory.find(d)), None)
     pipeline = Gst.parse_launch(
         "appsrc name=in caps=video/x-h264,stream-format=byte-stream,alignment=au "
-        "! h264parse ! decodebin ! appsink name=out sync=false"
+        f"! h264parse ! {decoder or 'decodebin'} ! appsink name=out sync=false"
     )
     try:
         pipeline.set_state(Gst.State.PLAYING)
@@ -123,7 +129,8 @@ def decoded_size(Gst: Any, access_unit: bytes) -> tuple[int, int] | None:
         pipeline.get_by_name("in").emit("end-of-stream")
         sample = pipeline.get_by_name("out").emit("try-pull-sample", 5 * Gst.SECOND)
         if sample is None:
-            return None
+            error = pipeline.get_bus().pop_filtered(Gst.MessageType.ERROR)
+            return error.parse_error()[0].message if error else "no frame in 5 s"
         caps = sample.get_caps().get_structure(0)
         return caps.get_value("width"), caps.get_value("height")
     finally:

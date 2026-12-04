@@ -169,6 +169,12 @@ def test_a_pyproject_that_is_not_mixtapes_is_passed_over(
     assert settings(capsys)["files"] == []
     write(project / "pyproject.toml", "[tool]\nmixtape.run.timeout = 3")
     assert settings(capsys)["commands"]["run"]["timeout"]["value"] == 3
+    write(project / "pyproject.toml", "").write_bytes(b"[tool.mixtape]\nx = '\xff'")
+    assert error(capsys, "config")["message"].startswith("./pyproject.toml is not valid TOML")
+    write(project / "pyproject.toml", "tool = 1")
+    assert error(capsys, "config", "--config", "pyproject.toml")["message"] == (
+        "./pyproject.toml has no [tool.mixtape] table"
+    )
 
 
 def test_a_file_that_cannot_be_read(project: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -242,6 +248,9 @@ def test_layers_and_flags(
     assert played[-1]["set"] == [("out.async", "false")]  # a flag replaces the list
     assert (played[-1]["timeout"], played[-1]["http"]) == (3, ("127.0.0.1", 9000))
     assert capsys.readouterr().err == "Settings from ./mixtape.toml: target, timeout\n"
+    assert main(["run", "@mine"]) == 0  # its elements are its own: no `set` of the top level
+    assert not played[-1]["set"]
+    assert capsys.readouterr().err == "Settings from ./mixtape.toml: target, http, timeout\n"
     assert main(["run", QUICK, "--timeout", "5", "--set", "out.sync=false", "--http", "1"]) == 0
     assert played[-1]["timeout"] == 5
     assert capsys.readouterr().err == ""  # nothing came from the file

@@ -165,9 +165,9 @@ Variables come into it only to choose the files, [below](#choose), and a flag be
 
 The user's file ([where it is](#where)) is the lowest layer, below the top of the project's
 file. Each file gives a command its settings in the order above, and the project's wins key by
-key. So the project's `timeout` at the top of its file beats a `[run] timeout` in the user's. A `[pipelines.NAME]` of the
-project's replaces the user's of that name whole, it does not add to it. `mixtape config` shows
-which file each setting comes from.
+key. So the project's `timeout` at the top of its file beats a `[run] timeout` in the user's.
+A `[pipelines.NAME]` of the project's replaces the user's of that name whole, it does not add
+to it. `mixtape config` shows which file each setting comes from.
 
 ## Named pipelines { #pipelines }
 
@@ -184,9 +184,9 @@ Settings from ./mixtape.toml: target, expose-all
 src (audiotestsrc) — Audio test source
 ```
 
-A pipeline gets the table's keys it does not set itself, and a list is not added to: `tone`
-sets its own `set`, because it would otherwise take the `gain=0.5` of `[run]`, and a pipeline
-with no `gain` refuses it.
+A pipeline gets the keys it does not set itself from the table and the top, except `set`,
+`expose` and `edits`: those name its elements or keep its changes, so it takes them from its
+own table only. `tone` does not take the `gain=0.5` of `[run]`, which it has no property for.
 
 A `@NAME` takes no further words, and the target of a pipeline is a description or a player,
 never another pipeline. A file whose top `target` is `"@NAME"` makes that pipeline its default,

@@ -22,8 +22,8 @@ expose-all = true
 threshold = 25
 
 # A pipeline with a name: `mixtape run @tone`. It needs its own `target`, and its keys win
-# over the ones above. It has its own `set` because it would take the one of [run], and
-# this pipeline has no `gain`.
+# over the ones above. Its `set`, `expose` and `edits` are its own: it takes none from above,
+# as the `gain` of [run] is not one of its properties.
 [pipelines.tone]
 target = "audiotestsrc is-live=true name=src ! fakesink"
 set = ["src.freq=880"]

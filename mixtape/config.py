@@ -52,6 +52,9 @@ LISTS = frozenset({"set", "allow-host", "expose", "feature"})
 STRINGS = frozenset({"target", "assistant", "edits"})
 TOP_TABLES = ("run", "inspect", "perf", "pipelines")
 NUMBERS = frozenset({"timeout", "threshold"})
+OWN = ("set", "edits", "expose")
+"""The keys that name the elements of a pipeline, or keep its changes: a `[pipelines.NAME]`
+takes them from its own table only, not from the top level or `[run]`."""
 
 REFUSED = {
     "json": "a file must not change what a script reads: pass --json",
@@ -174,6 +177,8 @@ class Config:
             name = found["target"].value[0][1:]
         if name is not None:
             pipeline = self.pipeline(name)
+            for key in OWN:
+                found.pop(key, None)
             found.update((key, pipeline[key]) for key in keys if key in pipeline)
         return found
 
@@ -235,8 +240,14 @@ def _has_tool_table(pyproject: Path) -> bool:
     """Whether `pyproject` has a `[tool.mixtape]` table. One that does not name mixtape is not
     parsed, and one that cannot be read or is not TOML has none: it is not mixtape's file."""
     try:
-        text = pyproject.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
+        data = pyproject.read_bytes()
+    except OSError:
+        return False
+    try:
+        text = data.decode()
+    except UnicodeDecodeError:
+        if b"tool.mixtape" in data:  # it is meant to be mixtape's: say what is wrong
+            _parse(pyproject)
         return False
     if "mixtape" not in text:
         return False
@@ -288,9 +299,11 @@ def _read(path: Path) -> dict[tuple[str, ...], Setting]:
     """The settings of one file, by key path, checked."""
     data = _parse(path)
     if path.name == "pyproject.toml":
-        data = data.get("tool", {}).get("mixtape")
-        if not isinstance(data, dict):
+        tool = data.get("tool")
+        table = tool.get("mixtape") if isinstance(tool, dict) else None
+        if not isinstance(table, dict):
             raise ConfigError(f"{shown(path)} has no [tool.mixtape] table")
+        data = table
     reader = _Reader(path)
     for key, value in data.items():
         if key in ("run", "inspect"):

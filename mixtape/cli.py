@@ -312,11 +312,13 @@ def run(
         str | None,
         typer.Option(
             "--assistant",
-            metavar="MODEL",
+            metavar="NAME",
             show_default=False,
             help="chat with an LLM about the running pipeline on the page (needs the assistant "
-            "extra); MODEL is a pydanticAI model name such as anthropic:claude-sonnet-4-5, with "
-            "its API key in the environment; loopback only",
+            "extra); NAME is a pydanticAI model name such as anthropic:claude-sonnet-5-5, a "
+            "provider for its default model (anthropic, openai), or auto for the provider of "
+            "the key; the key is MIXTAPE_ASSISTANT_KEY or the provider's own variable; "
+            "loopback only",
         ),
     ] = None,
     edits: Annotated[
@@ -388,12 +390,8 @@ def run(
         return EXIT_USAGE
     assistant: Assistant | None = None
     if assistant_model is not None:
-        from .interfaces.assistant import Assistant  # `_assistant_usable` has checked it
-
-        try:
-            assistant = Assistant(player, assistant_model)
-        except Exception as exc:  # pydanticAI's: an unknown provider, a missing API key
-            _fail(f"--assistant {assistant_model}: {exc}", "assistant_model")
+        assistant = _assistant(player, assistant_model)
+        if assistant is None:
             return EXIT_USAGE
     play = _play(
         player,
@@ -436,6 +434,26 @@ def _assistant_usable(http: HttpAddress | None) -> bool:
         _fail("--assistant needs the assistant extra", "missing_extra", _install("assistant"))
         return False
     return True
+
+
+def _assistant(player: Player, name: str) -> Assistant | None:
+    """The assistant of `--assistant NAME`, with the key of `MIXTAPE_ASSISTANT_KEY` when it is
+    set, and a warning when its model is deprecated. Prints why it cannot be made."""
+    # `_assistant_usable` has checked the extra
+    from .interfaces.assistant import Assistant, AssistantKeyError
+    from .interfaces.assistant.models import KEY_VARIABLE, deprecation
+
+    try:
+        assistant = Assistant(player, name, api_key=os.environ.get(KEY_VARIABLE) or None)
+    except AssistantKeyError as exc:
+        _fail(f"--assistant {name}: {exc}", "assistant_key")
+        return None
+    except Exception as exc:  # pydanticAI's: an unknown provider, a missing API key
+        _fail(f"--assistant {name}: {exc}", "assistant_model")
+        return None
+    if (text := deprecation(assistant.model)) is not None:
+        _warn("model_deprecated", text)
+    return assistant
 
 
 def _assignments(texts: Sequence[str] | None) -> list[tuple[str, str]]:

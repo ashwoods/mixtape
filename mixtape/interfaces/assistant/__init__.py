@@ -1,5 +1,5 @@
 """A chat on the control page with an LLM about the running pipeline: `mixtape run --http PORT
---assistant MODEL`. Importing this needs the `assistant` extra:
+--assistant NAME`. Importing this needs the `assistant` extra:
 `uv pip install 'mixtape[assistant]'`.
 
 The agent is a pydanticAI one with two tools: `api` calls the player's HTTP API in process, as
@@ -8,7 +8,7 @@ the page does, and `logs` reads the process's logs. Reading, setting properties,
 user's approval on the page. The player's history records its changes with the origin
 `assistant`, and its undo reverts those.
 
-    assistant = Assistant(player, "anthropic:claude-sonnet-4-5")
+    assistant = Assistant(player, "anthropic")  # anthropic:claude-sonnet-5-5
     async with serve(player, "127.0.0.1", 8080, assistant=assistant) as listening:
         ...
 
@@ -28,23 +28,38 @@ from ...spec import HistorySpec
 from .agent import Approve, Deps, build_agent
 from .api import ORIGIN, Api
 from .logs import DebugLevels, LogStore
+from .models import DEFAULT_MODELS, AssistantKeyError, build_model, model_name
 
-__all__ = ["Assistant"]
+__all__ = ["DEFAULT_MODELS", "Assistant", "AssistantKeyError"]
 
 
 class Assistant:
     """The assistant of a served `player`, with `model`: a pydanticAI model, or its name such as
-    `anthropic:claude-sonnet-4-5` with its API key in the environment. Raises pydanticAI's
-    error for a model it cannot make.
+    `anthropic:claude-sonnet-5-5`, a provider for mixtape's default model of it (`anthropic`,
+    `openai`, see `DEFAULT_MODELS`), or `auto` for the provider of `api_key`. The provider gets
+    `api_key`, or without it reads its own variable, such as `ANTHROPIC_API_KEY`. Raises
+    AssistantKeyError when the key is another provider's or `auto` cannot tell the provider,
+    and pydanticAI's error for a model it cannot make.
 
     Give it to `serve`, which starts it; with `create_app`, start it yourself, `async with` or
     `start`/`close`. Started, it keeps the process's logs, the bus events and GStreamer's debug
     lines from the ring buffer logger's `tail` (the process's own unless given; the first use
     installs it)."""
 
-    def __init__(self, player: Player, model: Model | str, *, tail: RingTail | None = None):
+    def __init__(
+        self,
+        player: Player,
+        model: Model | str,
+        *,
+        api_key: str | None = None,
+        tail: RingTail | None = None,
+    ):
         self.player = player
-        self.model = model if isinstance(model, str) else f"{model.system}:{model.model_name}"
+        if isinstance(model, str):
+            self.model = model_name(model, api_key)
+            model = build_model(self.model, api_key)
+        else:
+            self.model = f"{model.system}:{model.model_name}"
         """The model's name, as the page shows it"""
         self.agent = build_agent(model)
         self.store = LogStore()

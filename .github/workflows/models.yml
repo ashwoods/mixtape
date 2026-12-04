@@ -1,0 +1,38 @@
+name: Models
+
+# The assistant's default models (DEFAULT_MODELS in mixtape/interfaces/assistant/models.py) are
+# pinned snapshots that their providers retire, with notice. pydanticAI's newest release knows
+# of a deprecation before uv.lock does: this runs tests/test_pydantic_ai.py with it every week,
+# which fails, naming the replacement, once a default is deprecated, or once pydanticAI moved
+# a name the assistant imports.
+on:
+  schedule:
+    - cron: "17 6 * * 1"  # Mondays, 06:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  newest-pydantic-ai:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      # importing mixtape imports gi, which comes from apt, as in ci.yml
+      - name: Install GStreamer
+        timeout-minutes: 10
+        run: scripts/apt-install python3-gi python3-gst-1.0 gstreamer1.0-plugins-base
+
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          version: "0.13.7"
+
+      - name: pytest with the newest pydantic-ai-slim
+        run: |
+          uv venv --system-site-packages --python /usr/bin/python3
+          uv lock --upgrade-package pydantic-ai-slim
+          uv sync
+          uv pip show pydantic-ai-slim | grep ^Version
+          uv run --no-sync pytest tests/test_pydantic_ai.py

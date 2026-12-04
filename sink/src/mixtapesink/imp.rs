@@ -1,7 +1,7 @@
 //! `mixtapesink`: a bin with request pads `video` and `audio`.
 //!
 //! ```text
-//! video: clocksync ! queue ! tee ─ valve ! videoconvert ! <h264 encoder> ! h264parse ! caps ! appsink
+//! video: clocksync ! queue ! tee ─ valve ! videoconvert ! caps ! <h264 encoder> ! h264parse ! caps ! appsink
 //!                                └ valve ! videoconvert ! jpegenc ! appsink
 //! audio: clocksync ! queue ! valve ! audioconvert ! audioresample ! caps ! opusenc ! appsink
 //! ```
@@ -281,6 +281,15 @@ impl MixtapeSink {
         if let Some(factory) = encoder {
             let valve = valve("h264_valve")?;
             let convert = make("videoconvert", "h264_convert")?;
+            // 8-bit 4:2:0, which browsers decode: given the choice, x264enc takes Y444_10LE
+            // and encodes High 4:4:4.
+            let raw = make("capsfilter", "h264_raw_caps")?;
+            raw.set_property(
+                "caps",
+                gst::Caps::builder("video/x-raw")
+                    .field("format", gst::List::new(["I420", "NV12"]))
+                    .build(),
+            );
             let encoder = make_h264_encoder(factory)?;
             let parse = make("h264parse", "h264parse")?;
             parse.set_property("config-interval", -1i32);
@@ -309,7 +318,7 @@ impl MixtapeSink {
                     }
                     gst::PadProbeReturn::Ok
                 });
-            h264 = vec![valve.clone(), convert, encoder, parse, caps, sink];
+            h264 = vec![valve.clone(), convert, raw, encoder, parse, caps, sink];
             elements.extend_from_slice(&h264);
             h264_valve = Some(valve);
         }

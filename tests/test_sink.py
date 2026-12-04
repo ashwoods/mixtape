@@ -144,6 +144,8 @@ async def test_a_viewer_gets_h264_and_opus(Gst: Any, sink: None) -> None:
             before = seen[: seen.index(of_kind(seen, VIDEO)[0])]
             config = json.loads(of_kind(before, CONFIG)[-1][1:])
             assert config["protocol"] == 1 and config["video"]["codec"].startswith("avc1.")
+            # baseline, main or high, which browsers decode: x264enc alone picks High 4:4:4
+            assert config["video"]["codec"][5:7] in {"42", "4d", "64"}
             assert (config["video"]["width"], config["video"]["height"]) == (320, 240)
             assert json.loads(of_kind(seen, CONFIG)[-1][1:])["audio"]["codec"] == "opus"
             first = of_kind(seen, VIDEO)[0]

@@ -55,8 +55,8 @@ gst-plugins-rs is GStreamer's plugin set written in Rust. Some features need it:
 | `webrtcsink` and `webrtcsrc` | [the WebRTC client](webrtc.md) | `no element "webrtcsink"`: see [Troubleshooting](troubleshooting.md#no-element-webrtcsink) |
 
 Homebrew's `gstreamer` and the wheels of the `gst` extra include the Rust plugins. Ubuntu does
-not package them: `scripts/build-rs-plugins` builds them with cargo (Rust 1.92 or newer, gst-plugins-rs 0.15.4)
-and `GST_PLUGIN_PATH` lets GStreamer find them, as [the WebRTC page](webrtc.md#install) shows.
+not package them: `scripts/build-rs-plugins` builds them with cargo (Rust 1.92 or newer,
+gst-plugins-rs 0.15.4) and `GST_PLUGIN_PATH` lets GStreamer find them, as [the WebRTC page](webrtc.md#install) shows.
 CI runs both with the plugins and with only Ubuntu's packages.
 
 Other plugins are needed by one example each: `x264enc` (gst-plugins-ugly) by the recorder of

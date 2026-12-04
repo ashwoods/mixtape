@@ -71,7 +71,8 @@ the documentation's commands find `mixtapesink`; run together, they share one ca
 cargo locks its target folder. With `MIXTAPE_REQUIRE_ALL=1`, no cargo is an error.
 `scripts/sink-wheel-smoke` builds both wheels, installs `mixtape[sink]` into a new venv and
 checks that `mixtape inspect mixtapesink` finds the element with no `GST_PLUGIN_PATH`, as CI
-does.
+does. On macOS it builds the sink as the release does, against the locked wheels of the `gst`
+extra (a download of about 320 MB, and uv's Python 3.13), and loads it with Homebrew's GStreamer.
 
 pytest runs on up to 4 xdist workers. For one worker, for example with `--pdb` or `-s`, pass
 `-n 0`: `scripts/check --tests -n 0 -s -k eos`. The samples in `perf.md` and
@@ -201,8 +202,8 @@ Every command and program in `docs/` and the README runs in the test suite: see
 
 A sample that needs a tool or a GStreamer element the machine lacks skips. With
 `MIXTAPE_REQUIRE_ALL=1` it fails instead; CI sets it in the jobs that install everything (`rs`
-and the two macOS jobs, with Rust for the sink), so they cannot pass by skipping. A sample for another
-platform still skips.
+and the two macOS jobs, with Rust for the sink), so they cannot pass by skipping. A sample for
+another platform still skips.
 
 ### Screenshots
 
@@ -275,8 +276,8 @@ For the maintainer. Release only when you decide to. The steps, as 0.7.0 and 0.8
    - `sink-build` checks that `sink/pyproject.toml` and the extra's pin are the tag, and builds
      the wheels: macOS arm64 (`macos-15`, built against the wheels of the `gst` extra from
      `uv.lock`, so it links GStreamer by `@rpath` and loads Homebrew's too), Linux x86_64 and
-     Linux aarch64 (Ubuntu 24.04, run through `auditwheel repair` to `manylinux_2_39`, without GStreamer's and GLib's libraries,
-     which the user installs), and the sdist.
+     Linux aarch64 (Ubuntu 24.04, run through `auditwheel repair` to `manylinux_2_39`, without
+     GStreamer's and GLib's libraries, which the user installs), and the sdist.
    - `sink-dist` attests the files and attaches them to the release.
    - `sink-pypi` uploads them to PyPI after `pypi`, in a job of its own: mixtape is published
      whether or not the sink's upload works. Once only, before the first release with the

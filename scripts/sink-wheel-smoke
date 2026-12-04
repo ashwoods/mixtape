@@ -5,8 +5,9 @@
 # `mixtape inspect mixtapesink` finds the element with no GST_PLUGIN_PATH. Needs cargo and the
 # GStreamer development files, as scripts/build-sink does.
 #
-# On macOS the sink is built as the release builds it: against GStreamer's PyPI wheels, linked
-# by @rpath, so the one wheel loads Homebrew's GStreamer here. With MIXTAPE_GST=wheels it is
+# On macOS the sink is built as the release builds it: against GStreamer's PyPI wheels (the
+# locked ones, about 320 MB, on uv's Python 3.13), not the development files, linked by @rpath,
+# so the one wheel loads Homebrew's GStreamer here. With MIXTAPE_GST=wheels it is
 # `mixtape[sink,gst]` on uv's own Python instead, which loads the wheels'.
 #
 #   scripts/sink-wheel-smoke

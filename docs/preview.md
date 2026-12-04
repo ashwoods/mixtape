@@ -29,6 +29,7 @@ installs it next to mixtape, with the `http` extra for the page:
 
     ```console
     $ uv venv
+    $ . .venv/bin/activate
     $ uv pip install 'mixtape[http,sink,gst]'
     ```
 

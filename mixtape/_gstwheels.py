@@ -20,7 +20,7 @@ import os
 import sys
 from pathlib import Path
 
-logger = logging.getLogger("mixtape.player")  # the player's: the CLI filters on its name
+logger = logging.getLogger("mixtape.player")  # it warns when the player starts GStreamer
 
 SINGLE_PATHS = {
     "GST_REGISTRY_1_0": "GST_REGISTRY",

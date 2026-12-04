@@ -86,9 +86,9 @@ is in another plugin: `gst-inspect-1.0 NAME`, run on a machine that has it, says
 ## no element "webrtcsink" { #no-element-webrtcsink }
 
 `webrtcsink` and `webrtcsrc` are in gst-plugins-rs, which Ubuntu does not package. Homebrew's
-`gstreamer` and `mixtape[gst]` include it. On Ubuntu, build it with `scripts/build-rs-plugins` and set
-`GST_PLUGIN_PATH`: [A WebRTC client](webrtc.md#install) has the commands, and the check that both
-elements are there.
+`gstreamer` and `mixtape[gst]` include it. On Ubuntu, build it with `scripts/build-rs-plugins`
+and set `GST_PLUGIN_PATH`: [A WebRTC client](webrtc.md#install) has the commands, and the check
+that both elements are there.
 
 ## no element "mixtapesink" { #no-element-mixtapesink }
 

@@ -128,8 +128,8 @@ $ uv pip install 'mixtape[http,gst]'
 
 In a uv project, `uv add 'mixtape[gst]'` does the same. Never make this venv with
 `--system-site-packages` from Homebrew's Python: it would see two GStreamers and two PyGObjects.
-For `mixtapesink`, install `mixtape[sink,gst]`: [Watch a pipeline in the browser](preview.md#install)
-has it. [Compatibility](compatibility.md#versions) has the versions the wheels bring, and
+For `mixtapesink`, install `mixtape[sink,gst]`:
+[Watch a pipeline in the browser](preview.md#install) has it. [Compatibility](compatibility.md#versions) has the versions the wheels bring, and
 [Troubleshooting](troubleshooting.md#gst-inspect-termios) the messages they print that look like
 errors.
 

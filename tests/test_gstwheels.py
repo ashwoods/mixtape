@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import types
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -12,6 +13,16 @@ import pytest
 from mixtape import _gstwheels
 
 WHEELS = pytest.mark.skipif(not _gstwheels.installed(), reason="needs GStreamer's PyPI wheels")
+
+
+@pytest.fixture(scope="module", autouse=True)
+def unchanged_environment() -> Iterator[None]:
+    """The bug that happened: a test left what `repair()` set, `GST_PLUGIN_SCANNER=/v/scanner`,
+    in the environment of its pytest worker, and every GStreamer the worker started after it
+    warned that its plugin scanner failed. Checked once the tests' monkeypatches are undone."""
+    before = {k: v for k, v in os.environ.items() if k.startswith("GST_")}
+    yield
+    assert {k: v for k, v in os.environ.items() if k.startswith("GST_")} == before
 
 
 @pytest.fixture
@@ -26,7 +37,10 @@ def wheels(monkeypatch: pytest.MonkeyPatch) -> None:
         "GST_PLUGIN_PATH",
         "GST_PLUGIN_PATH_1_0",
     ):
-        monkeypatch.delenv(key, raising=False)
+        # delenv records nothing for a variable that is not set: its teardown would then keep
+        # what repair() sets
+        monkeypatch.setenv(key, "")
+        monkeypatch.delenv(key)
 
 
 @pytest.mark.usefixtures("wheels")

@@ -70,7 +70,8 @@ load() {
   else
     load="$(sysctl -n vm.loadavg | awk '{print $2}')"  # "{ 1.23 2.34 3.45 }"
   fi
-  awk -v load="$load" -v cores="$(getconf _NPROCESSORS_ONLN)" 'BEGIN {printf "%.1f", load / cores}'
+  # not `-v load`: gawk, Ubuntu's awk, reserves the name
+  awk -v avg="$load" -v cores="$(getconf _NPROCESSORS_ONLN)" 'BEGIN {printf "%.1f", avg / cores}'
 }
 free="$(df -Pk . | awk 'NR == 2 {printf "%.0f", $4 / 1048576}')"
 echo "load $(load) per core, $free GB free"
@@ -179,7 +180,7 @@ os.execvp(sys.argv[2], sys.argv[2:])' "$CARGO_TARGET_DIR/registry.bin")
   pytest_status=0
   uv run --no-sync pytest -n auto --maxprocesses 4 --dist loadgroup ${selection[@]+"${selection[@]}"} "$@" \
     || pytest_status=$?
-  if (( pytest_status == 1 )) && awk -v load="$(load)" 'BEGIN {exit !(load > 2)}'; then
+  if (( pytest_status == 1 )) && awk -v per_core="$(load)" 'BEGIN {exit !(per_core > 2)}'; then
     echo "The load is $(load) per core: a test that bounds a time or a timeout may have failed because of it; run the failures again once the machine is quieter." >&2
   fi
   exit $(( pytest_status ? pytest_status : status ))

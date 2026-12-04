@@ -581,18 +581,20 @@ def test_mixtape_run_writes_the_artifacts(tmp_path: Path, Gst: Any) -> None:
 def test_a_gst_debug_file_gets_the_other_lines_and_not_the_tracers(tmp_path: Path) -> None:
     log = tmp_path / "gst-%p.log"
     pipeline = "videotestsrc num-buffers=10 ! fakesink"
-    done = subprocess.run(
+    with subprocess.Popen(
         [sys.executable, "-m", "mixtape", "run", pipeline, "--feature", "perf"],
-        capture_output=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
         text=True,
-        timeout=30,
         env={**run_env(), "GST_DEBUG": "GST_STATES:4", "GST_DEBUG_FILE": str(log)},
-    )
-    assert done.returncode == 0, done.stderr
-    (written,) = tmp_path.glob("gst-*.log")  # GStreamer opened it, with the process id
-    text = written.read_text()
+    ) as done:
+        _, stderr = done.communicate(timeout=30)
+    assert done.returncode == 0, stderr
+    # GStreamer opened it, with the process id. Not any gst-*.log: when the registry is out of
+    # date, GStreamer's plugin scanner, a child process, opens a log of its own.
+    text = (tmp_path / f"gst-{done.pid}.log").read_text()
     assert "GST_STATES" in text and "GST_TRACER" not in text
-    assert "GST_STATES" not in done.stderr
+    assert "GST_STATES" not in stderr
 
 
 MISSING = "filesrc location=/nonexistent ! fakesink"

@@ -45,6 +45,20 @@ def pytest_terminal_summary(terminalreporter):
             )
 
 
+@pytest.fixture(scope="session")
+def empty_config_home(tmp_path_factory):
+    return tmp_path_factory.mktemp("no-user-config")
+
+
+@pytest.fixture(autouse=True)
+def no_config_files(monkeypatch, empty_config_home):
+    """The commands of the tests read no config file, as the developer's own would change what
+    they do; tests/test_config.py turns them on where it tests them."""
+    monkeypatch.setenv("MIXTAPE_NO_CONFIG", "1")
+    monkeypatch.delenv("MIXTAPE_CONFIG_FILE", raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(empty_config_home))
+
+
 @pytest.fixture
 def Gst():  # noqa
     import gi

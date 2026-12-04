@@ -116,7 +116,7 @@ def test_sample(sample: Sample, tmp_path: Path) -> None:
         except Timing as error:
             raise AssertionError(f"{shown.where}: {error}") from None
     command = sample.command or matching(sample)[0].text
-    out, status, timed_out = run_command(command, tmp_path, sample.timeout)
+    out, status, timed_out = run_command(command, tmp_path, sample.timeout, config=sample.config)
     if timed_out and not sample.hangs:
         raise Timing(f"ran over its {sample.timeout} s\n{out}")
     assert timed_out == sample.hangs, f"timed_out={timed_out}:\n{out}"

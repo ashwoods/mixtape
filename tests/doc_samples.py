@@ -168,6 +168,7 @@ class Sample:
     flaky: str = ""
     out_of_time: str = ""  # what the program prints when it runs out of its own time
     only: str = ""  # "linux" or "darwin"
+    config: bool = False  # the command reads the config files it finds: else MIXTAPE_NO_CONFIG
     needs: tuple[str, ...] = ()  # tools on PATH that must be installed
     elements: tuple[str, ...] = ()  # GStreamer elements (or tracers) that must be installed
     pipelines: tuple[tuple[str, str], ...] = ()  # graph: (title, description) of each pipeline
@@ -314,8 +315,18 @@ def skip_unless_available(sample: Sample) -> None:
         pytest.skip(reason)
 
 
-# Debug output and tracers inherited from the shell would change what the commands print.
-SCRUBBED = ("GST_DEBUG", "GST_DEBUG_FILE", "GST_DEBUG_DUMP_DOT_DIR", "GST_TRACERS", "G_DEBUG")
+# Debug output and tracers inherited from the shell would change what the commands print, and so
+# would the developer's config files and API key.
+SCRUBBED = (
+    "GST_DEBUG",
+    "GST_DEBUG_FILE",
+    "GST_DEBUG_DUMP_DOT_DIR",
+    "GST_TRACERS",
+    "G_DEBUG",
+    "MIXTAPE_ASSISTANT_KEY",
+    "MIXTAPE_CONFIG_FILE",
+    "MIXTAPE_NO_CONFIG",
+)
 
 
 # The ports the pages serve on: a command gets free ones instead, and its output the page's back,
@@ -336,8 +347,11 @@ def free_port() -> str:
         return str(sock.getsockname()[1])
 
 
-def run_command(command: str, tmp_path: Path, timeout: int) -> tuple[str, int, bool]:
-    """Run a command of the docs: its output, its status, and whether it timed out."""
+def run_command(
+    command: str, tmp_path: Path, timeout: int, *, config: bool = False
+) -> tuple[str, int, bool]:
+    """Run a command of the docs: its output, its status, and whether it timed out. It reads
+    no config file, or with `config` those it finds from where it runs, but not the user's."""
     ports = {port: free_port() for port in PORTS if re.search(rf"\b{port}\b", command)}
     for page, free in ports.items():
         command = re.sub(rf"\b{page}\b", free, command)
@@ -351,6 +365,9 @@ def run_command(command: str, tmp_path: Path, timeout: int) -> tuple[str, int, b
     env["PYTEST_ADDOPTS"] = f"--timeout={timeout}"
     # webrtc.md's clients use the signalling server's default port, which no command names
     env["WEBRTC_SERVER"] = f"ws://127.0.0.1:{free_port()}"
+    env["XDG_CONFIG_HOME"] = str(tmp_path / "no-user-config")
+    if not config:
+        env["MIXTAPE_NO_CONFIG"] = "1"
     proc = subprocess.Popen(
         ["bash", "-c", command.replace("/tmp/", f"{tmp_path}/")],
         cwd=ROOT,

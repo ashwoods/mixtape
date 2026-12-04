@@ -7,8 +7,8 @@ import importlib
 import pytest
 
 USED = {
-    "typer._click.exceptions": ("ClickException", "UsageError"),
-    "typer._click.core": ("Context",),
+    "typer._click.exceptions": ("BadParameter", "ClickException", "UsageError"),
+    "typer._click.core": ("Context", "ParameterSource"),
     "typer._click.formatting": ("HelpFormatter",),
 }
 

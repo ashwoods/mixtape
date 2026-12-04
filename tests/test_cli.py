@@ -900,4 +900,4 @@ def test_the_threshold_default_is_the_one_of_the_comparison(
 def test_no_flag_has_a_negative_twin(capsys: pytest.CaptureFixture[str]) -> None:
     for command in (["run"], ["inspect"], ["perf", "compare"]):
         assert main([*command, "--help"]) == 0
-        assert "--no-" not in capsys.readouterr().out
+        assert "--no-" not in capsys.readouterr().out.replace("--no-config", "")

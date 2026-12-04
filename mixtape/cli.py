@@ -22,9 +22,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, NamedTuple
 
 import typer
-from typer._click.exceptions import ClickException, UsageError
+from typer._click.core import ParameterSource
+from typer._click.exceptions import BadParameter, ClickException, UsageError
 from typer.core import TyperCommand, TyperOption
 from typer.main import get_command
+
+from . import config
+from .config import ConfigError
 
 # PyGObject and GStreamer come from the system and may be missing, and `--help` should be quick:
 # `--help` and `perf compare` work without them and without importing the perf code, so only
@@ -63,13 +67,31 @@ TARGET_HELP = (
     "class that has a description of its own: module:Class (a module in the current folder "
     "or on sys.path) or path/to/file.py:Class (a file: its folder is put on sys.path). A "
     "player class takes no further words. Its module is imported, which runs its code: "
-    "keep what it does when run under `if __name__ == '__main__':`."
+    "keep what it does when run under `if __name__ == '__main__':`. @NAME is the pipeline NAME "
+    "of the config file, and without TARGET the file's target runs."
 )
 FEATURE_HELP = (
     "enable a feature with its options, e.g. leaks,interval=1; repeatable; a value has commas "
     "only inside parentheses"
 )
 _VERBOSE = "mixtape.verbose"  # the `-v`s before the command, in `Context.meta`
+_CONFIG = "mixtape.config"  # the config files read, in `Context.meta`
+_SETTINGS = "mixtape.settings"  # the command's settings of the files, in `Context.meta`
+_PIPELINE = "mixtape.pipeline"  # whether the command line named a pipeline, `run @NAME`
+PARAMS = {
+    "target": "target",
+    "set": "assignments",
+    "http": "http",
+    "allow-host": "allow_host",
+    "assistant": "assistant_model",
+    "edits": "edits",
+    "timeout": "timeout",
+    "expose-all": "expose_all",
+    "expose": "expose",
+    "feature": "feature",
+    "threshold": "threshold",
+}
+"""The parameter of each key of a config file"""
 
 _as_json = False
 """Whether the command's `--json` asked for JSON: errors and warnings as JSON lines on stderr,
@@ -82,7 +104,30 @@ class EventFormat(enum.Enum):
 
 class _Command(TyperCommand):
     """A command whose usage reads `TARGET...` and whose help, when it is asked for, lists the
-    installed features."""
+    installed features. A command that a config file has keys for reads the files, unless its
+    help is asked for: their settings are the defaults of its options."""
+
+    def parse_args(self, ctx: Context, args: list[str]) -> list[str]:
+        command = ctx.command_path.removeprefix("mixtape ")
+        settings: dict[str, config.Setting] = {}
+        if command in config.COMMANDS or command == "config":
+            # a first pass for --help, the config options and the target, without callbacks
+            opts, _, _ = self.make_parser(ctx).parse_args(args=list(args))
+            if not opts.get("help"):  # help works with a broken file (R15)
+                files = _config_files(ctx, opts.get("config_file"), opts.get("no_config"))
+                if command in config.COMMANDS:
+                    settings = files.settings(command, opts.get("target"))
+                    ctx.meta[_SETTINGS] = settings
+                    ctx.default_map = {PARAMS[key]: s.value for key, s in settings.items()}
+        try:
+            rest = super().parse_args(ctx, args)
+        except BadParameter as exc:
+            raise _file_error(ctx, exc) from None
+        target = ctx.params.get("target")
+        if target and target[0].startswith("@"):  # `run @NAME`: the pipeline's own target
+            ctx.params["target"] = settings["target"].value
+            ctx.meta[_PIPELINE] = True
+        return rest
 
     def collect_usage_pieces(self, ctx: Context) -> list[str]:
         pieces = super().collect_usage_pieces(ctx)
@@ -233,9 +278,34 @@ def _show_version(value: bool) -> None:
         raise typer.Exit()
 
 
+CONFIG_FILE_HELP = (
+    "read the settings of FILE only, not those of the mixtape.toml or pyproject.toml found "
+    "from the current folder and of the user's file"
+)
+NO_CONFIG_HELP = "read no config file"
+ConfigFile = Annotated[
+    Path | None,
+    typer.Option("--config", metavar="FILE", show_default=False, help=CONFIG_FILE_HELP),
+]
+NoConfig = Annotated[bool, typer.Option("--no-config", help=NO_CONFIG_HELP)]
+
+
 @app.callback()
 def _root(
     ctx: typer.Context,
+    config_file: Annotated[
+        Path | None,
+        typer.Option(
+            "--config",
+            metavar="FILE",
+            envvar="MIXTAPE_CONFIG_FILE",
+            show_default=False,
+            help=CONFIG_FILE_HELP,
+        ),
+    ] = None,
+    no_config: Annotated[
+        bool, typer.Option("--no-config", envvar="MIXTAPE_NO_CONFIG", help=NO_CONFIG_HELP)
+    ] = False,
     verbose: Verbose = 0,
     version: Annotated[
         bool,
@@ -248,6 +318,73 @@ def _root(
     ] = False,
 ) -> None:
     ctx.meta[_VERBOSE] = verbose
+
+
+def _config_files(ctx: Context, file: str | None, disabled: bool | None) -> config.Config:
+    """The config files, read once: `--config FILE` or `--no-config` before or after the
+    command, else MIXTAPE_NO_CONFIG or MIXTAPE_CONFIG_FILE, else the files found."""
+    root = ctx.find_root()
+    if (found := root.meta.get(_CONFIG)) is not None:
+        return found
+    flags = root.get_parameter_source("config_file") == ParameterSource.COMMANDLINE
+    file = file or (root.params.get("config_file") if flags else None)
+    if not disabled and root.get_parameter_source("no_config") == ParameterSource.COMMANDLINE:
+        disabled = root.params.get("no_config")
+    if file and disabled:
+        raise UsageError("--config cannot be used with --no-config", ctx)
+    if disabled:
+        found = config.load(disabled=True, chosen_by="--no-config")
+    elif file:
+        found = config.load(Path(file), chosen_by="--config")
+    elif root.params.get("no_config"):
+        found = config.load(disabled=True, chosen_by="MIXTAPE_NO_CONFIG")
+    elif root.params.get("config_file"):
+        found = config.load(root.params["config_file"], chosen_by="MIXTAPE_CONFIG_FILE")
+    else:
+        found = config.load()
+    root.meta[_CONFIG] = found
+    return found
+
+
+def _from_file(ctx: Context, name: str) -> config.Setting | None:
+    """The setting of a config file that the parameter `name` of the command took, if any."""
+    if name == "target" and ctx.meta.get(_PIPELINE):
+        return ctx.meta[_SETTINGS]["target"]
+    if ctx.get_parameter_source(name) != ParameterSource.DEFAULT_MAP:
+        return None
+    settings: dict[str, config.Setting] = ctx.meta.get(_SETTINGS, {})
+    return next((s for key, s in settings.items() if PARAMS[key] == name), None)
+
+
+def _file_error(ctx: Context, exc: BadParameter) -> Exception:
+    """A value of a config file that the option's parser refused, as a ConfigError that names
+    the file and the key; any other error as it is."""
+    setting = _from_file(ctx, exc.param.name or "") if exc.param is not None else None
+    if setting is None:
+        return exc
+    where = f"{setting.key!r} in {config.shown(setting.file)}"
+    return ConfigError(f"invalid value for {where}: {exc.message}")
+
+
+def _option(ctx: typer.Context, name: str, flag: str) -> str:
+    """How to name an option in an error: `--http`, or the key of the file that set it."""
+    setting = _from_file(ctx, name)
+    return flag if setting is None else f"{setting.key} of {config.shown(setting.file)}"
+
+
+def _from_files(ctx: typer.Context) -> None:
+    """Print the warnings of the config files, and the notice of the settings the command took
+    from them: `Settings from ./mixtape.toml: http, assistant`."""
+    files: config.Config | None = ctx.find_root().meta.get(_CONFIG)
+    for code, message in files.warnings if files is not None else ():
+        _warn(code, message)
+    used: dict[Path, list[str]] = {}
+    for key in config.COMMANDS[ctx.command_path.removeprefix("mixtape ")]:
+        if (setting := _from_file(ctx, PARAMS[key])) is not None:
+            used.setdefault(setting.file, []).append(key)
+    if used:
+        parts = (f"{config.shown(file)}: {', '.join(keys)}" for file, keys in used.items())
+        _notice(f"Settings from {'; '.join(parts)}")
 
 
 def _start(ctx: typer.Context, verbose: int, *, needs_gst: bool = True) -> int | None:
@@ -364,16 +501,22 @@ def run(
     expose_all: ExposeAll = False,
     expose: Expose = None,
     feature: Features = None,
+    config_file: ConfigFile = None,
+    no_config: NoConfig = False,
     verbose: Verbose = 0,
 ) -> int:
     global _as_json
     _as_json = as_json
-    for option, given in (("--allow-host", allow_host), ("--assistant", assistant_model)):
+    _from_files(ctx)
+    for name, given in (("allow_host", allow_host), ("assistant_model", assistant_model)):
         if given and http is None:
+            option = _option(ctx, name, "--" + name.removesuffix("_model").replace("_", "-"))
             _fail(f"{option} needs --http", "usage", "'mixtape run --help' shows the usage")
             return EXIT_USAGE
     if assistant_model is not None and allow_host:
-        _fail("--assistant cannot be used with --allow-host", "assistant_not_loopback", LOOPBACK)
+        named = _option(ctx, "assistant_model", "--assistant")
+        message = f"{named} cannot be used with {_option(ctx, 'allow_host', '--allow-host')}"
+        _fail(message, "assistant_not_loopback", LOOPBACK)
         return EXIT_USAGE
     if (code := _start(ctx, verbose)) is not None:  # before the extra: it imports gi too
         return code
@@ -477,10 +620,13 @@ def inspect(
     expose_all: ExposeAll = False,
     expose: Expose = None,
     feature: Features = None,
+    config_file: ConfigFile = None,
+    no_config: NoConfig = False,
     verbose: Verbose = 0,
 ) -> int:
     global _as_json
     _as_json = as_json
+    _from_files(ctx)
     if (code := _start(ctx, verbose)) is not None:
         return code
     return _inspect(target, as_json, expose_all, expose or [], feature or [])
@@ -778,6 +924,146 @@ def client_watch(
     return 0
 
 
+CHOSEN_BY = {
+    "discovery": "found from the current folder, and the user's",
+    "--config": "of --config",
+    "MIXTAPE_CONFIG_FILE": "of MIXTAPE_CONFIG_FILE",
+    "--no-config": "--no-config",
+    "MIXTAPE_NO_CONFIG": "MIXTAPE_NO_CONFIG is set",
+}
+
+
+@app.command(
+    "config",
+    cls=_Command,
+    short_help="show the config files and the settings they give each command",
+    help="Show the config files that the commands read, and the settings they give each "
+    "command, with where each comes from: a file and its key, or the default. A setting of a "
+    "file is the default of its option, which the option given on the command line "
+    "replaces. The files are the user's $XDG_CONFIG_HOME/mixtape/mixtape.toml "
+    "(~/.config/mixtape/mixtape.toml) and the project's, the first mixtape.toml, or "
+    "pyproject.toml with a [tool.mixtape] table, from the current folder up to the one with "
+    ".git; the project's wins key by key. MIXTAPE_CONFIG_FILE names the only file to read "
+    "instead, and MIXTAPE_NO_CONFIG turns them off.",
+    epilog="Exit status: 0 on success, 2 on bad usage or a file that cannot be read or has a "
+    "key or a value it cannot have.",
+)
+def show_config(
+    ctx: typer.Context,
+    as_json: Annotated[
+        bool, typer.Option("--json", help="print the files and settings, and errors, as JSON")
+    ] = False,
+    config_file: ConfigFile = None,
+    no_config: NoConfig = False,
+    verbose: Verbose = 0,
+) -> int:
+    global _as_json
+    _as_json = as_json
+    _start(ctx, verbose, needs_gst=False)
+    files: config.Config = ctx.find_root().meta[_CONFIG]
+    for code, message in files.warnings:
+        _warn(code, message)
+    commands = {name: _settings_of(ctx, name, files.settings(name)) for name in config.COMMANDS}
+    pipelines = files.pipelines()
+    for settings in pipelines.values():
+        _settings_of(ctx, "run", settings)  # checks the values
+    key = os.environ.get("MIXTAPE_ASSISTANT_KEY") or None
+    if as_json:
+        _print_json(
+            {
+                "files": [{"path": str(f.path), "scope": f.scope} for f in files.files],
+                "chosen_by": files.chosen_by,
+                "commands": commands,
+                "pipelines": {
+                    name: {k: _setting_json(s) for k, s in settings.items()}
+                    for name, settings in pipelines.items()
+                },
+                "assistant_key": _masked(key),
+            }
+        )
+        return 0
+    if files.files:
+        print(f"Files ({CHOSEN_BY[files.chosen_by]}):")
+        print(_table([[config.shown(f.path), f"({f.scope})"] for f in files.files]))
+    else:
+        print(f"Files: none ({CHOSEN_BY[files.chosen_by]})")
+    for name, values in commands.items():
+        print(f"\nmixtape {name}:")
+        rows = [
+            [key, _setting_text(found["value"]), _source_text(found)]
+            for key, found in values.items()
+        ]
+        print(_table(rows, cap=48))
+    if pipelines:
+        print("\nPipelines:")
+        rows = [
+            [f"@{name}" if i == 0 else "", key, _setting_text(s.value), _source_text(vars(s))]
+            for name, settings in pipelines.items()
+            for i, (key, s) in enumerate(settings.items())
+        ]
+        print(_table(rows, cap=48))
+    print(f"\nMIXTAPE_ASSISTANT_KEY: {_masked(key) or 'not set'}")
+    return 0
+
+
+def _settings_of(
+    ctx: typer.Context, command: str, settings: dict[str, config.Setting]
+) -> dict[str, dict[str, Any]]:
+    """Each key of `command` with its value and where it comes from, a file or the default.
+    The value of a file goes through the parser of its option, which may refuse it."""
+    found: dict[str, dict[str, Any]] = {}
+    *group, name = command.split()
+    cli: Any = get_command(app)
+    for word in group:
+        cli = cli.commands[word]
+    params = {param.name: param for param in cli.commands[name].params}
+    for key in config.COMMANDS[command]:
+        param = params[PARAMS[key]]
+        setting = settings.get(key)
+        if setting is None:
+            found[key] = {"value": param.default, "source": "default"}
+            continue
+        try:
+            param.process_value(ctx, setting.value)
+        except BadParameter as exc:
+            where = f"{setting.key!r} in {config.shown(setting.file)}"
+            raise ConfigError(f"invalid value for {where}: {exc.message}") from None
+        found[key] = {"value": setting.value, "source": "file", **_setting_json(setting)}
+    return found
+
+
+def _setting_json(setting: config.Setting) -> dict[str, Any]:
+    return {"value": setting.value, "file": str(setting.file), "key": setting.key}
+
+
+def _setting_text(value: Any) -> str:
+    if value is None:
+        return "-"
+    if isinstance(value, list):
+        return json.dumps(value) if len(value) != 1 else value[0]
+    if isinstance(value, bool):
+        return json.dumps(value)
+    if isinstance(value, float):
+        return f"{value:g}"
+    return str(value)
+
+
+def _source_text(found: dict[str, Any]) -> str:
+    if found.get("source") == "default":
+        return "default"
+    return f"{config.shown(Path(found['file']))} {found['key']}"  # of a file
+
+
+def _masked(key: str | None) -> str | None:
+    """An API key as it can be shown: its prefix, which names the provider, and its last 4
+    characters."""
+    if key is None:
+        return None
+    if len(key) < 24:
+        return "…" * bool(key)
+    return f"{key[:7]}…{key[-4:]}"
+
+
 @perf_app.command(
     "compare",
     cls=_Command,
@@ -807,10 +1093,13 @@ def perf_compare(
     as_json: Annotated[
         bool, typer.Option("--json", help="print the comparison and errors as JSON")
     ] = False,
+    config_file: ConfigFile = None,
+    no_config: NoConfig = False,
     verbose: Verbose = 0,
 ) -> int:
     global _as_json
     _as_json = as_json
+    _from_files(ctx)
     _start(ctx, verbose, needs_gst=False)
     from .perf import compare
 
@@ -836,6 +1125,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         _as_json = _as_json or "--json" in args  # refused before its command ran
         _usage_error(exc, args)
         return exc.exit_code
+    except ConfigError as exc:
+        _as_json = _as_json or "--json" in args
+        _fail(exc, exc.code, exc.hint)
+        return EXIT_USAGE
     except ClickException as exc:
         _as_json = _as_json or "--json" in args
         _fail(exc.format_message(), "usage")

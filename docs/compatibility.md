@@ -54,8 +54,8 @@ gst-plugins-rs is GStreamer's plugin set written in Rust. Some features need it:
 | the tracers `queue-levels`, `buffer-lateness` and `pad-push-timings` | [`perf`](features.md#needs): the metrics `queue.*`, `pad.lateness` and `pad.push` | `perf` leaves those metrics out, with a warning; the tests that need them are skipped |
 | `webrtcsink` and `webrtcsrc` | [the WebRTC client](webrtc.md) | `no element "webrtcsink"`: see [Troubleshooting](troubleshooting.md#no-element-webrtcsink) |
 
-Homebrew's `gstreamer` and the wheels of the `gst` extra include the Rust plugins. Ubuntu does not package them:
-`scripts/build-rs-plugins` builds them with cargo (Rust 1.92 or newer, gst-plugins-rs 0.15.4)
+Homebrew's `gstreamer` and the wheels of the `gst` extra include the Rust plugins. Ubuntu does
+not package them: `scripts/build-rs-plugins` builds them with cargo (Rust 1.92 or newer, gst-plugins-rs 0.15.4)
 and `GST_PLUGIN_PATH` lets GStreamer find them, as [the WebRTC page](webrtc.md#install) shows.
 CI runs both with the plugins and with only Ubuntu's packages.
 

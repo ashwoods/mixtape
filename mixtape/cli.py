@@ -27,7 +27,7 @@ from typer._click.exceptions import BadParameter, ClickException, UsageError
 from typer.core import TyperCommand, TyperOption
 from typer.main import get_command
 
-from . import config
+from . import _gstwheels, config
 from .config import ConfigError
 
 # PyGObject and GStreamer come from the system and may be missing, and `--help` should be quick:
@@ -262,6 +262,7 @@ def _version_lines() -> list[str]:
         except (ImportError, ValueError):  # require_version raises ValueError
             gstreamer = "not found"
         else:
+            _gstwheels.announce_first_start()
             Gst.init(None)  # `Gst.version` needs it; the process exits next
             major, minor, micro, nano = Gst.version()
             gstreamer = f"{major}.{minor}.{micro}" + (f".{nano}" if nano else "")

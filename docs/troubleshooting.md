@@ -40,9 +40,10 @@ from PyPI instead; the extra installs nothing on Linux, where there are no such 
 
 ## termios.error: (19, 'Operation not supported by device') { #gst-inspect-termios }
 
-With `mixtape[gst]`, the venv's `gst-inspect-1.0` is a Python wrapper, and it fails with this
-error when its input is not a terminal: in a script, or with its input piped. Use `mixtape
-inspect NAME`, which does not need one:
+With `mixtape[gst]`, the venv's `gst-inspect-1.0` and `gst-launch-1.0` are Python wrappers, and
+they fail with this error when their input is not a terminal, in a script or a service. With
+their input piped the error is `termios.error: (25, 'Inappropriate ioctl for device')`. Use
+`mixtape inspect NAME` and `mixtape run`, which do not need one:
 
 ```console
 $ mixtape inspect x264enc > /dev/null && echo found
@@ -70,8 +71,9 @@ plugin. `mixtape run` prints it as the last words of an invalid pipeline, after 
 `Player.from_description` raises `PlayerDescriptionError` with the same words:
 `error: invalid pipeline 'videotestsrc ! x264enc ! fakesink': no element "x264enc"`.
 
-Homebrew's `gstreamer` has the plugin. On Ubuntu, `sudo apt install gstreamer1.0-plugins-ugly`.
-Check that the element is there:
+Homebrew's `gstreamer` and `mixtape[gst]` have the plugin. On Ubuntu,
+`sudo apt install gstreamer1.0-plugins-ugly`. Check that the element is there (with
+`mixtape[gst]`, `mixtape inspect x264enc`: [see above](#gst-inspect-termios)):
 
 ```console
 $ gst-inspect-1.0 --exists x264enc && echo found
@@ -84,7 +86,7 @@ is in another plugin: `gst-inspect-1.0 NAME`, run on a machine that has it, says
 ## no element "webrtcsink" { #no-element-webrtcsink }
 
 `webrtcsink` and `webrtcsrc` are in gst-plugins-rs, which Ubuntu does not package. Homebrew's
-`gstreamer` includes it. On Ubuntu, build it with `scripts/build-rs-plugins` and set
+`gstreamer` and `mixtape[gst]` include it. On Ubuntu, build it with `scripts/build-rs-plugins` and set
 `GST_PLUGIN_PATH`: [A WebRTC client](webrtc.md#install) has the commands, and the check that both
 elements are there.
 
@@ -113,7 +115,9 @@ and their packages.
 
 `gst-launch-1.0` and `gst-inspect-1.0` are not mixtape and print the same error. For them, set
 `GST_PLUGIN_PATH` to the folder of the package, which
-`python3 -c 'import mixtape_sink; print(mixtape_sink.plugin_dir())'` prints.
+`python3 -c 'import mixtape_sink; print(mixtape_sink.plugin_dir())'` prints, or with
+`mixtape[gst]` set `GST_PLUGIN_PATH_1_0`: the wheels set that one, and GStreamer then ignores
+`GST_PLUGIN_PATH`. [Watch a pipeline in the browser](preview.md#install) has the commands.
 
 ## initialised before it could set GST_TRACERS { #gst-tracers }
 

@@ -273,9 +273,9 @@ For the maintainer. Release only when you decide to. The steps, as 0.7.0 and 0.8
 
    `mixtape-sink` has three more jobs. The first needs `ci` too, so it runs beside `dist`:
    - `sink-build` checks that `sink/pyproject.toml` and the extra's pin are the tag, and builds
-     the wheels: macOS arm64 (`macos-15`, built against the wheels of the `gst` extra from `uv.lock`, so it links
-     GStreamer by `@rpath` and loads Homebrew's too), Linux x86_64 and Linux aarch64 (Ubuntu 24.04, run
-     through `auditwheel repair` to `manylinux_2_39`, without GStreamer's and GLib's libraries,
+     the wheels: macOS arm64 (`macos-15`, built against the wheels of the `gst` extra from
+     `uv.lock`, so it links GStreamer by `@rpath` and loads Homebrew's too), Linux x86_64 and
+     Linux aarch64 (Ubuntu 24.04, run through `auditwheel repair` to `manylinux_2_39`, without GStreamer's and GLib's libraries,
      which the user installs), and the sdist.
    - `sink-dist` attests the files and attaches them to the release.
    - `sink-pypi` uploads them to PyPI after `pypi`, in a job of its own: mixtape is published

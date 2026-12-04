@@ -62,9 +62,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   mixtape ships no encoder: `x264enc` is GPL, from gst-plugins-ugly.
 - The optional package `mixtape-sink`, which holds the element, and the extra `sink` that
   installs it (`pip install "mixtape[sink]"`): wheels for macOS arm64 (linked to GStreamer by
-  `@rpath`: it loads Homebrew's, or that of `mixtape[gst]`) and Linux x86_64 and aarch64 (glibc 2.39 or newer), and a source package built with cargo
-  elsewhere. mixtape loads it with no `GST_PLUGIN_PATH`; only `gst-launch-1.0` and
-  `gst-inspect-1.0` need it, set to `mixtape_sink.plugin_dir()`.
+  `@rpath`: it loads Homebrew's, or that of `mixtape[gst]`) and Linux x86_64 and aarch64
+  (glibc 2.39 or newer), and a source package built with cargo elsewhere. mixtape loads it
+  with no `GST_PLUGIN_PATH`; only `gst-launch-1.0` and `gst-inspect-1.0` need it, set to
+  `mixtape_sink.plugin_dir()` (with `mixtape[gst]`, `GST_PLUGIN_PATH_1_0`).
 - `WS /api/streams/{element}?video=h264|jpeg|none&audio=0|1`, the stream of a `mixtapesink` as
   binary messages (a config, video and audio), with the same `Host` and `Origin` checks as the
   other routes.

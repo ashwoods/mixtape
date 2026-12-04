@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import types
+from pathlib import Path
 
 import pytest
 
@@ -52,6 +53,35 @@ def test_repair_puts_gst_plugin_path_first(monkeypatch: pytest.MonkeyPatch) -> N
     _gstwheels.repair()
 
     assert os.environ["GST_PLUGIN_PATH_1_0"] == "/mine:/v/plugins:/v/more"
+
+
+@pytest.mark.usefixtures("wheels")
+def test_a_nested_start_keeps_gst_plugin_path_first(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The child inherits the parent's repaired list, and its `.pth` prepends the wheels' folder
+    to it again."""
+    monkeypatch.setenv("GST_PLUGIN_PATH", "/mine")
+    monkeypatch.setenv("GST_PLUGIN_PATH_1_0", "/v/plugins:/mine:/v/plugins")
+
+    _gstwheels.repair()
+
+    assert os.environ["GST_PLUGIN_PATH_1_0"] == "/mine:/v/plugins"
+
+
+@pytest.mark.usefixtures("wheels")
+def test_the_first_start_is_announced(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """GStreamer builds the wheels' registry silently, for up to a few minutes."""
+    registry = tmp_path / "registry.bin"
+    monkeypatch.setenv("GST_REGISTRY", str(registry))  # where repair() hands it on
+
+    _gstwheels.announce_first_start()
+    registry.touch()
+    _gstwheels.announce_first_start()
+
+    assert caplog.messages == [
+        "GStreamer is building its plugin registry: the first start takes up to a few minutes"
+    ]
 
 
 def test_repair_changes_nothing_without_the_wheels(monkeypatch: pytest.MonkeyPatch) -> None:

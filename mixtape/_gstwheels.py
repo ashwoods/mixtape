@@ -15,9 +15,12 @@ reads when the other is not set: the `.pth` of a child then sets the `_1_0` one 
 a child that starts GStreamer before it imports mixtape, or never imports it.
 """
 
+import logging
 import os
 import sys
 from pathlib import Path
+
+logger = logging.getLogger("mixtape.player")  # the player's: the CLI filters on its name
 
 SINGLE_PATHS = {
     "GST_REGISTRY_1_0": "GST_REGISTRY",
@@ -52,10 +55,10 @@ def repair() -> None:
             if first not in sys.path:
                 sys.path.append(first)
     if mine := os.environ.get("GST_PLUGIN_PATH"):
-        wheels = os.environ.get("GST_PLUGIN_PATH_1_0", "").split(os.pathsep)
-        added = [path for path in mine.split(os.pathsep) if path and path not in wheels]
-        if added:
-            os.environ["GST_PLUGIN_PATH_1_0"] = os.pathsep.join([*added, *filter(None, wheels)])
+        # a nested start inherits ours and prepends the wheels' folders again
+        wheels = os.environ.get("GST_PLUGIN_PATH_1_0", "")
+        paths = [*mine.split(os.pathsep), *wheels.split(os.pathsep)]
+        os.environ["GST_PLUGIN_PATH_1_0"] = os.pathsep.join(dict.fromkeys(filter(None, paths)))
 
 
 def first_start() -> bool:
@@ -63,3 +66,11 @@ def first_start() -> bool:
     takes from half a minute to a few minutes on macOS the first time."""
     registry = os.environ.get("GST_REGISTRY_1_0") or os.environ.get("GST_REGISTRY")
     return installed() and registry is not None and not Path(registry).exists()
+
+
+def announce_first_start() -> None:
+    """Warn before GStreamer from the wheels builds its registry, which it does silently."""
+    if first_start():
+        logger.warning(
+            "GStreamer is building its plugin registry: the first start takes up to a few minutes"
+        )

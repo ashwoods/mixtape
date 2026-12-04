@@ -17,9 +17,15 @@ SAMPLES: list[Sample] = [
     not_run(
         PAGE,
         "plugin-path",
-        "export GST_PLUGIN_PATH",
+        "export GST_PLUGIN_PATH=",
         "needs the package mixtape-sink, which the tests' venv does not install: they build the"
         " plugin and put it on GST_PLUGIN_PATH instead",
+    ),
+    not_run(
+        PAGE,
+        "plugin-path-wheels",
+        "export GST_PLUGIN_PATH_1_0=",
+        "needs the package mixtape-sink, as plugin-path does",
     ),
     run(
         PAGE,

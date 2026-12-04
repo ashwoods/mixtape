@@ -168,6 +168,7 @@ jobs:
         timeout-minutes: 5
         run: MIXTAPE_PYTHON="$(brew --prefix)/bin/python3" scripts/wheel-smoke
 
+      # built against GStreamer's PyPI wheels, as the release builds it, and loaded with Homebrew's
       - name: The sink's wheel, installed
         timeout-minutes: 10
         run: MIXTAPE_PYTHON="$(brew --prefix)/bin/python3" scripts/sink-wheel-smoke
@@ -178,6 +179,10 @@ jobs:
     name: macOS (uv wheels)
     runs-on: macos-15
     timeout-minutes: 50
+    env:
+      MIXTAPE_GST: wheels
+      # gstreamer-python has wheels for CPython 3.12 to 3.15 only
+      MIXTAPE_PYTHON: "3.13"
     steps:
       - uses: actions/checkout@v5
 
@@ -201,14 +206,12 @@ jobs:
         timeout-minutes: 30
         run: scripts/check
         env:
-          MIXTAPE_GST: wheels
-          MIXTAPE_PYTHON: "3.13"
           MIXTAPE_REQUIRE_ALL: "1"
 
       - name: The wheel, installed
         timeout-minutes: 5
-        run: MIXTAPE_GST=wheels scripts/wheel-smoke
+        run: scripts/wheel-smoke
 
       - name: The sink's wheel, installed
         timeout-minutes: 10
-        run: MIXTAPE_GST=wheels scripts/sink-wheel-smoke
+        run: scripts/sink-wheel-smoke

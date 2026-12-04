@@ -67,6 +67,13 @@ If it prints `no element "mixtapesink"` instead, see
 $ export GST_PLUGIN_PATH="$(python3 -c 'import mixtape_sink; print(mixtape_sink.plugin_dir())')"
 ```
 
+With `mixtape[gst]` the variable is `GST_PLUGIN_PATH_1_0`: the wheels set it, and GStreamer then
+reads it instead of `GST_PLUGIN_PATH`. They add their own folders to yours:
+
+```console
+$ export GST_PLUGIN_PATH_1_0="$(python3 -c 'import mixtape_sink; print(mixtape_sink.plugin_dir())')"
+```
+
 ## A first run { #first-run }
 
 `mixtapesink` has two request pads, `video` and `audio`, at most one of each. A source of video

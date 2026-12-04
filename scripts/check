@@ -96,7 +96,9 @@ if (( wheels )); then
   if [[ ! -x "$venv/bin/python" ]] || grep -q '^include-system-site-packages = true' "$venv/pyvenv.cfg"; then
     uv venv --clear ${MIXTAPE_PYTHON:+--python "$MIXTAPE_PYTHON"} "$venv"
   fi
-elif [[ ! -x "$venv/bin/python" ]] || ! has_gst "$venv/bin/python"; then
+elif [[ ! -x "$venv/bin/python" ]] || ! has_gst "$venv/bin/python" \
+  || ! grep -q '^include-system-site-packages = true' "$venv/pyvenv.cfg"; then
+  # also a venv of MIXTAPE_GST=wheels, whose gi `uv sync` would remove with the extra
   python=""
   brew_python=""
   if command -v brew >/dev/null; then

@@ -60,11 +60,7 @@ def ensure_init() -> None:
     """Initialise GStreamer, once, and load the plugin of `mixtape[sink]` when it is installed,
     also when something else initialised GStreamer first."""
     if not Gst.is_initialized():
-        if _gstwheels.first_start():
-            logger.warning(
-                "GStreamer is building its plugin registry: the first start takes up to a few"
-                " minutes"
-            )
+        _gstwheels.announce_first_start()
         Gst.init(None)
     try:
         sink = importlib.import_module("mixtape_sink")

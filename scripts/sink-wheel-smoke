@@ -5,8 +5,9 @@
 # `mixtape inspect mixtapesink` finds the element with no GST_PLUGIN_PATH. Needs cargo and the
 # GStreamer development files, as scripts/build-sink does.
 #
-# With MIXTAPE_GST=wheels (macOS), `mixtape[sink,gst]` on uv's own Python instead: the sink is
-# built against GStreamer's PyPI wheels, as the release builds it, and loads theirs.
+# On macOS the sink is built as the release builds it: against GStreamer's PyPI wheels, linked
+# by @rpath, so the one wheel loads Homebrew's GStreamer here. With MIXTAPE_GST=wheels it is
+# `mixtape[sink,gst]` on uv's own Python instead, which loads the wheels'.
 #
 #   scripts/sink-wheel-smoke
 set -euo pipefail
@@ -22,15 +23,17 @@ extras=sink
 if [[ "${MIXTAPE_GST:-}" = wheels ]]; then
   extras=sink,gst
   uv venv --quiet ${MIXTAPE_PYTHON:+--python "$MIXTAPE_PYTHON"} "$tmp/venv"
-  uv pip install --quiet --python "$tmp/venv/bin/python" --find-links "$tmp/dist" \
-    "mixtape[gst]==$version"
-  PKG_CONFIG_LIBDIR="$tmp/pkgconfig" PKG_CONFIG_PATH=""
-  export PKG_CONFIG_LIBDIR PKG_CONFIG_PATH
-  scripts/gst-wheels-pkgconfig "$tmp/venv/bin/python" "$PKG_CONFIG_LIBDIR" > /dev/null
-  # its own build folder: the rpaths differ from a build for the tests
-  export CARGO_TARGET_DIR="$PWD/sink/target/wheels-release"
 else
   uv venv --quiet --system-site-packages --python "$python" "$tmp/venv"
+fi
+if [[ "$(uname)" = Darwin ]]; then
+  # the locked wheels in a venv of their own, as in .github/workflows/release.yml
+  UV_PROJECT_ENVIRONMENT="$tmp/gst" uv sync --quiet --locked --extra gst --no-dev --python 3.13
+  PKG_CONFIG_LIBDIR="$tmp/pkgconfig" PKG_CONFIG_PATH=""
+  export PKG_CONFIG_LIBDIR PKG_CONFIG_PATH
+  scripts/gst-wheels-pkgconfig "$tmp/gst/bin/python" "$PKG_CONFIG_LIBDIR" > /dev/null
+  # its own build folder: the rpaths differ from a build for the tests
+  export CARGO_TARGET_DIR="$PWD/sink/target/wheels-release"
 fi
 uv build --quiet --wheel --out-dir "$tmp/dist" sink
 # The extra's pin finds the sink's wheel in dist/, as it will find it on PyPI
@@ -48,8 +51,8 @@ assert folder.is_relative_to(Path.cwd()), f"imported {folder}, not the installed
 assert (folder / "py.typed").is_file(), "no py.typed"
 assert any(folder.glob("libgstmixtape.*")), f"no plugin in {folder}"
 EOF
-if [[ "${MIXTAPE_GST:-}" = wheels ]]; then
-  # linked by @rpath, so it loads the wheels' GStreamer here and Homebrew's elsewhere
+if [[ "$(uname)" = Darwin ]]; then
+  # linked by @rpath, so it loads the wheels' GStreamer or else Homebrew's
   otool -L venv/lib/python*/site-packages/mixtape_sink/libgstmixtape.dylib \
     | grep -qF '@rpath/libgstreamer-1.0.0.dylib'
 fi

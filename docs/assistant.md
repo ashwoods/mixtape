@@ -1,12 +1,12 @@
 # The assistant
 
-`mixtape run --http PORT --assistant MODEL` adds a chat to the [control page](http.md#the-control-page):
+`mixtape run --http PORT --assistant NAME` adds a chat to the [control page](http.md#the-control-page):
 an LLM agent that reads the running pipeline, measures a change on it and sets properties when
 you ask, and asks you before it does anything else. It is for debugging a live pipeline with
 questions such as "why is the queue full?" and "does a bigger queue lower the latency?".
 
 It needs the `assistant` extra, which brings the [`http` extra](http.md) with it, and an API key
-for the model's provider in the environment:
+for the model's provider [in the environment](#key):
 
 ```console
 $ uv pip install 'mixtape[assistant]'
@@ -14,18 +14,20 @@ $ uv pip install 'mixtape[assistant]'
 
 ## Start it { #start }
 
-`MODEL` is a [pydanticAI model name](https://pydantic.dev/docs/ai/models/overview/), the provider,
-a colon and the model: `anthropic:claude-sonnet-4-5` or `openai:gpt-5`. The key is the one the
-provider's own tools read, such as `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`. This pipeline has
-the `perf` feature on, which `perf.trial` [below](#perf-trial) needs:
+`NAME` is a provider, `anthropic` or `openai`, for mixtape's default model of it; or a
+[pydanticAI model name](https://pydantic.dev/docs/ai/models/overview/), the provider, a colon and
+the model, such as `anthropic:claude-sonnet-5-5`. [Models and keys](#models) has the rest: `auto`,
+the key and the errors. The key is the one the provider's own tools read, `ANTHROPIC_API_KEY` or
+`OPENAI_API_KEY`, or `MIXTAPE_ASSISTANT_KEY`. This pipeline has the `perf` feature on, which
+`perf.trial` [below](#perf-trial) needs:
 
 ```console
 $ export ANTHROPIC_API_KEY=sk-ant-...
-$ mixtape run --http 8047 --assistant anthropic:claude-sonnet-4-5 --feature perf \
+$ mixtape run --http 8047 --assistant anthropic --feature perf \
     "audiotestsrc is-live=true ! queue name=q ! volume name=vol ! fakesink"
 ```
 
-It prints `Serving on http://127.0.0.1:8047` and then `Assistant: anthropic:claude-sonnet-4-5`.
+It prints `Serving on http://127.0.0.1:8047` and then `Assistant: anthropic:claude-sonnet-5-5`.
 Open the address: the page has a chat beside the pipeline view. With `--json`, the line that
 [announces the URL](cli.md#http-ready) also has the model, as `"assistant"`.
 
@@ -183,21 +185,140 @@ With `--json`, `mixtape run` reports these refusals with the codes `assistant_no
 
 ## Models and keys { #models }
 
-`--assistant` takes any name that pydanticAI knows. The extra installs the clients of Anthropic
-and OpenAI; for another provider, install pydanticAI's extra for it, such as
+`--assistant NAME` takes one of these:
+
+| `NAME` | The model |
+|---|---|
+| `anthropic` | mixtape's default for Anthropic: `anthropic:claude-sonnet-5-5` |
+| `openai` | mixtape's default for OpenAI: `openai:gpt-6.2-sol` |
+| `auto` | the default of [the provider of the key](#auto) |
+| `PROVIDER:MODEL` | any name that pydanticAI knows, such as `anthropic:claude-sonnet-5-5` |
+| `test` | pydanticAI's own test model, [as above](#start): no key, no network |
+
+For a provider other than Anthropic and OpenAI, install pydanticAI's extra for it, such as
 `pydantic-ai-slim[google]`, and see the
 [provider list](https://pydantic.dev/docs/ai/models/overview/) for the names and the variables.
 A name that does not exist, and a key that is not in the environment, stop `mixtape run` before
-it plays, with exit status 2 and pydanticAI's own words:
+it plays, with exit status 2 and pydanticAI's own words (`assistant_model` with `--json`):
 
 ```console
 $ mixtape run --http 8047 --assistant nope:x "videotestsrc ! fakesink"; echo "exit status $?"
-$ env -u OPENAI_API_KEY mixtape run --http 8047 --assistant openai:gpt-5 "videotestsrc ! fakesink"; echo "exit status $?"
+$ env -u MIXTAPE_ASSISTANT_KEY -u ANTHROPIC_API_KEY -u OPENAI_API_KEY mixtape run --http 8047 --assistant openai "videotestsrc ! fakesink"; echo "exit status $?"
 error: --assistant nope:x: Unknown model: nope:x
 exit status 2
-error: --assistant openai:gpt-5: Set the `OPENAI_API_KEY` environment variable or pass it via `OpenAIProvider(api_key=...)` to use the OpenAI provider. To try Pydantic AI without an API key, use the built-in test model: `Agent('test')`. See https://pydantic.dev/docs/ai/guides/testing/
+error: --assistant openai: Set the `OPENAI_API_KEY` environment variable or pass it via `OpenAIProvider(api_key=...)` to use the OpenAI provider. To try Pydantic AI without an API key, use the built-in test model: `Agent('test')`. See https://pydantic.dev/docs/ai/guides/testing/
 exit status 2
 ```
+
+### The key { #key }
+
+The key is `MIXTAPE_ASSISTANT_KEY`, the key of any provider, or else the variable that the
+provider's own tools read: `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`. When both are set,
+`MIXTAPE_ASSISTANT_KEY` wins. The same name works for every provider, so a script or a service
+file does not change with the model. In the first run, `auto` takes Anthropic, the provider of
+`MIXTAPE_ASSISTANT_KEY`, not OpenAI, whose variable is set too; the second has a key of
+OpenAI's (the keys here are made up: nothing is sent until you chat):
+
+```console
+$ OPENAI_API_KEY=sk-proj-another-key MIXTAPE_ASSISTANT_KEY=sk-ant-api03-not-a-real-key mixtape run --http 8047 --assistant auto --timeout 2 "videotestsrc is-live=true ! fakesink"; echo "exit status $?"
+$ MIXTAPE_ASSISTANT_KEY=sk-proj-not-a-real-key mixtape run --http 8047 --assistant openai --timeout 2 "videotestsrc is-live=true ! fakesink"; echo "exit status $?"
+Serving on http://127.0.0.1:8047
+Assistant: anthropic:claude-sonnet-5-5
+Timeout: stopping (EOS)…
+exit status 124
+Serving on http://127.0.0.1:8047
+Assistant: openai:gpt-6.2-sol
+Timeout: stopping (EOS)…
+exit status 124
+```
+
+The key is read from the environment only: there is no option for it, which would put it in
+your shell's history, and no file. It goes to the provider's client and nowhere else: not to the
+logs, to `/api/assistant` or to the `--json` line that [announces the URL](cli.md#http-ready).
+
+mixtape tells whose key it is from its prefix, so a key that does not go with the model is
+refused before anything is sent:
+
+| Prefix | Key of |
+|---|---|
+| `sk-ant-api` | Anthropic |
+| `sk-proj-`, `sk-svcacct-`, or `sk-` with `T3BlbkFJ` in it (an older key) | OpenAI |
+| `sk-ant-admin`, `sk-admin-` | an admin key of Anthropic or OpenAI: refused, as it cannot call models |
+
+A key with any other prefix goes as it is to the provider that `NAME` names. With a model
+of the form `gateway/PROVIDER:MODEL`, it goes to the Pydantic AI Gateway, and a key that is
+recognised as Anthropic's or OpenAI's is refused there. The `test` model ignores the key. A
+refusal is exit status 2 with the code `assistant_key`, and the advice at the end of the line is
+the `hint` of the `--json` error:
+
+```console
+$ MIXTAPE_ASSISTANT_KEY=sk-ant-api03-not-a-real-key mixtape run --http 8047 --assistant openai "videotestsrc ! fakesink"; echo "exit status $?"
+$ MIXTAPE_ASSISTANT_KEY=sk-ant-admin01-not-a-real-key mixtape run --http 8047 --assistant anthropic "videotestsrc ! fakesink"; echo "exit status $?"
+error: --assistant openai: MIXTAPE_ASSISTANT_KEY is an Anthropic key, not one for openai: use --assistant anthropic or auto, or set a key for openai
+exit status 2
+error: --assistant anthropic: MIXTAPE_ASSISTANT_KEY is an admin key, which cannot call models: set an API key of the provider's console instead
+exit status 2
+```
+
+### `auto`: the provider of the key { #auto }
+
+`--assistant auto` takes the provider from `MIXTAPE_ASSISTANT_KEY`'s prefix. Without that
+variable, it takes the one provider whose own variable is set, and the default model of it:
+
+```console
+$ MIXTAPE_ASSISTANT_KEY=sk-ant-api03-not-a-real-key mixtape run --http 8047 --assistant auto --timeout 2 "videotestsrc is-live=true ! fakesink"; echo "exit status $?"
+Serving on http://127.0.0.1:8047
+Assistant: anthropic:claude-sonnet-5-5
+Timeout: stopping (EOS)…
+exit status 124
+```
+
+When it cannot tell, it stops with exit status 2 and the code `assistant_key`, and says what to
+do. Here there is no key; then both providers' variables are set; then the key has a prefix that
+names no provider:
+
+```console
+$ env -u MIXTAPE_ASSISTANT_KEY -u ANTHROPIC_API_KEY -u OPENAI_API_KEY mixtape run --http 8047 --assistant auto "videotestsrc ! fakesink"; echo "exit status $?"
+$ env -u MIXTAPE_ASSISTANT_KEY ANTHROPIC_API_KEY=sk-ant-api03-not-a-real-key OPENAI_API_KEY=sk-proj-not-a-real-key mixtape run --http 8047 --assistant auto "videotestsrc ! fakesink"; echo "exit status $?"
+$ MIXTAPE_ASSISTANT_KEY=not-a-real-key mixtape run --http 8047 --assistant auto "videotestsrc ! fakesink"; echo "exit status $?"
+error: --assistant auto: no API key: set MIXTAPE_ASSISTANT_KEY, or ANTHROPIC_API_KEY or OPENAI_API_KEY
+exit status 2
+error: --assistant auto: ANTHROPIC_API_KEY and OPENAI_API_KEY are both set: name the provider, --assistant anthropic or --assistant openai
+exit status 2
+error: --assistant auto: the provider of MIXTAPE_ASSISTANT_KEY cannot be told from its prefix: name it, as in --assistant PROVIDER:MODEL
+exit status 2
+```
+
+### A model that its provider retired { #deprecated }
+
+When pydanticAI marks a model as deprecated by its provider, `mixtape run` warns at the start,
+with the retirement date and the replacement that the provider's notice names, and starts
+anyway: a model past its retirement date fails at the first chat, unless its provider answers
+with another model. With `--json`, the warning has the code `model_deprecated`. This model was
+retired in 2025:
+
+```console
+$ MIXTAPE_ASSISTANT_KEY=sk-ant-api03-not-a-real-key mixtape run --http 8047 --assistant anthropic:claude-3-5-sonnet-20240620 --timeout 2 "videotestsrc is-live=true ! fakesink"; echo "exit status $?"
+warning: anthropic:claude-3-5-sonnet-20240620 is deprecated by its provider, which retired it on 2025-10-28: it recommends --assistant anthropic:claude-sonnet-5-5
+Serving on http://127.0.0.1:8047
+Assistant: anthropic:claude-3-5-sonnet-20240620
+Timeout: stopping (EOS)…
+exit status 124
+```
+
+
+### How the default models are kept current { #defaults }
+
+A provider retires its models, with notice: Anthropic gives at least 60 days
+([model deprecations](https://platform.claude.com/docs/en/about-claude/model-deprecations)), and
+OpenAI at least six months for a generally available model
+([deprecations](https://developers.openai.com/api/docs/deprecations)). mixtape's default for a
+provider is the model of its everyday tier, `DEFAULT_MODELS` in `mixtape.interfaces.assistant`.
+A change of a default changes what the assistant costs and answers, so it has a line in the
+[Changelog](changelog.md). The tests fail once pydanticAI marks a default deprecated, and a
+workflow runs them every week with the newest pydanticAI, which knows of a deprecation before
+the locked version does: the default changes during the notice period. A `PROVIDER:MODEL` that
+you name yourself never changes under you.
 
 ## What the provider gets { #provider }
 
@@ -210,9 +331,14 @@ be fooled by a log line: what limits a call that it should not make is the
 
 ## In code { #in-code }
 
-`mixtape run --assistant` builds an `Assistant(player, model)`, from `mixtape.interfaces.assistant`,
-and gives it to [`serve()`](http.md#in-code) as `assistant=`, which starts it with the server.
+`mixtape run --assistant` builds an `Assistant(player, model, api_key=...)`, from
+`mixtape.interfaces.assistant`, with the value of `MIXTAPE_ASSISTANT_KEY` as the `api_key`, and
+gives it to [`serve()`](http.md#in-code) as `assistant=`, which starts it with the server. The
+`model` is any of the [names above](#models), such as `"anthropic"`, and `api_key` is optional:
+without it, the provider reads its own variable. `Assistant` raises `AssistantKeyError`, a
+`ValueError`, for the refusals of [the key](#key) and of [`auto`](#auto); `DEFAULT_MODELS`, the
+dict of the default models, is exported from the same module.
 `create_app()` takes the same argument, but does not start it: start it yourself with
-`async with assistant:`, or it keeps no logs or bus events. The `model` is a name, or a
+`async with assistant:`, or it keeps no logs or bus events. The `model` can also be a
 pydanticAI model you made yourself, which is how the tests of mixtape run it with a scripted
 model and no network.

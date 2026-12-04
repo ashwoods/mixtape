@@ -374,6 +374,78 @@ def test_assistant_is_served_with_its_model(
         tail.close()
 
 
+KEY = "sk-ant-api03-" + "k" * 40
+
+
+@pytest.fixture(autouse=True)
+def no_assistant_keys(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The keys of the developer's shell would change what `--assistant` does."""
+    for variable in ("MIXTAPE_ASSISTANT_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"):
+        monkeypatch.delenv(variable, raising=False)
+
+
+@pytest.mark.parametrize("as_json", [False, True])
+def test_a_key_of_another_provider_is_refused(
+    as_json: bool, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pytest.importorskip("pydantic_ai")
+    monkeypatch.setenv("MIXTAPE_ASSISTANT_KEY", KEY)
+    argv = ["run", "--http", "0", "--assistant", "openai", "fakesink"]
+    assert main([*argv, "--json"] if as_json else argv) == 2
+    err = capsys.readouterr().err
+    message = "--assistant openai: MIXTAPE_ASSISTANT_KEY is an Anthropic key, not one for openai"
+    hint = "use --assistant anthropic or auto, or set a key for openai"
+    if as_json:
+        assert json.loads(err)["error"] == {
+            "code": "assistant_key",
+            "message": message,
+            "hint": hint,
+        }
+    else:
+        assert err == f"error: {message}: {hint}\n"
+
+
+def test_the_key_selects_the_default_model_and_is_never_printed(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pytest.importorskip("pydantic_ai")
+    from mixtape.features.perf.reader import RingTail
+    from mixtape.interfaces import assistant
+
+    tail = RingTail(None, list, poll=3600)
+    monkeypatch.setattr(assistant, "shared_tail", lambda: tail)
+    monkeypatch.setenv("MIXTAPE_ASSISTANT_KEY", KEY)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api03-" + "o" * 40)  # the other one loses
+    argv = ["run", "--timeout", "1", "--http", "0", "--assistant", "auto", "-vv", "fakesink"]
+    try:
+        assert main(argv) == 124
+        out, err = capsys.readouterr()
+        assert "\nAssistant: anthropic:claude-sonnet-5-5\n" in err, err
+        assert "k" * 20 not in out + err
+    finally:
+        tail.close()
+
+
+def test_a_deprecated_model_is_warned_of(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pytest.importorskip("pydantic_ai")
+    from mixtape.features.perf.reader import RingTail
+    from mixtape.interfaces import assistant
+
+    tail = RingTail(None, list, poll=3600)
+    monkeypatch.setattr(assistant, "shared_tail", lambda: tail)
+    monkeypatch.setenv("MIXTAPE_ASSISTANT_KEY", KEY)
+    model = "anthropic:claude-3-5-sonnet-20240620"
+    argv = ["run", "--timeout", "1", "--http", "0", "--assistant", model, "fakesink"]
+    try:
+        assert main(argv) == 124
+        # its date and replacement are pydanticAI's, which tests/test_assistant_models.py fakes
+        assert capsys.readouterr().err.startswith(f"warning: {model} is deprecated by its provider")
+    finally:
+        tail.close()
+
+
 def test_an_abbreviated_option_is_refused(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["inspect", "--js", PIPELINE]) == 2
     err = capsys.readouterr().err

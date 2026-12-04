@@ -86,7 +86,7 @@ SAMPLES: list[Sample] = [
     run(
         PAGE,
         "assistant-help",
-        "^mixtape run --help | grep -A4 -e '--assistant'",
+        "^mixtape run --help | grep -A6 -e '--assistant'",
         exact=True,
     ),
     # --- script it

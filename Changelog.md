@@ -96,8 +96,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   raises `EditsError` (`edits_error`, exit status 2), and the file is left as it is. It keeps
   configuration, not execution: buffers, the play position and a `filesink`'s file start fresh.
   The docs have a systemd unit and a launchd job that restart `mixtape run` after a crash.
+- `mixtape run --assistant NAME`: NAME is also a provider, `anthropic` or `openai`, for mixtape's
+  default model of it (`DEFAULT_MODELS`, exported from `mixtape.interfaces.assistant`:
+  `anthropic:claude-sonnet-5-5`, `openai:gpt-6.2-sol`), or `auto`, for the provider of the key.
+  `MIXTAPE_ASSISTANT_KEY` is the API key of any provider and wins over the provider's own
+  variable; it is read from the environment only, and goes to the provider's client only. A key
+  whose prefix is another provider's than the model's, or an admin key, is refused, and so is
+  `auto` when it cannot tell the provider (`assistant_key`, exit status 2). A model that
+  pydanticAI marks deprecated gets a warning at the start (`model_deprecated`), and starts
+  anyway: a model past its retirement date fails at the first chat.
+  `Assistant(player, model, api_key=...)` takes the key, and raises `AssistantKeyError`. A
+  change of a default model will have a line here.
 
 ### Changed
+- The docs and `--help` name `anthropic:claude-sonnet-5-5` and `openai:gpt-6.2-sol`, not
+  `claude-sonnet-4-5` (retired by Anthropic on 2026-11-30) and `gpt-5` (which OpenAI shuts down
+  on 2026-12-11).
 - The assistant's changes are the history's, with the origin `assistant`: its undo reverts
   those only, the user's stay, and the user can also undo them one by one. A kept `perf.trial`
   is one change per property it set; a trial that is not kept, and `mixtape run --set`, are none.

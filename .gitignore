@@ -16,3 +16,6 @@ dist/
 
 # mkdocs build
 site/
+
+# Ultimate's UI previews
+preview-shots/

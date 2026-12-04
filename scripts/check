@@ -7,6 +7,8 @@
 # of the documentation and its build; with none of them, all three. The rest goes to pytest,
 # which runs on up to 4 workers (`-n 0` for one). It prints the load per core and the free disk
 # first, and a hint when tests fail while the load is over 2 per core (its own 4 workers count).
+# `-k PATH`, a value with a `/` or a `.py` file (with `::test` or not), runs that path instead of
+# selecting by name: a test runner's filter comes as `-k`, and a path there would select nothing.
 #
 # PyGObject (`gi`) and GStreamer's Python overrides come from the system
 # (Homebrew on macOS, apt on Debian/Ubuntu), not from PyPI, so the venv is
@@ -29,6 +31,15 @@ done
 if (( !lint && !tests && !docs )); then
   lint=1 tests=1 docs=1
 fi
+args=()
+while [[ $# -gt 0 ]]; do
+  if [[ "$1" == -k && $# -gt 1 && ( "$2" == */* || "$2" == *.py || "$2" == *.py::* ) ]]; then
+    shift
+  fi
+  args+=("$1")
+  shift
+done
+set -- ${args[@]+"${args[@]}"}
 venv="${UV_PROJECT_ENVIRONMENT:-.venv}"
 
 # The load per core: the tests that bound a time fail on a busy machine whatever the code does

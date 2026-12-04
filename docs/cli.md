@@ -418,21 +418,23 @@ the one you chose) with [`mixtape get`, `set`, `call` and `watch`](#client).
 
 ## A chat about the pipeline: `--assistant` { #the-assistant-option }
 
-`--assistant MODEL` adds to the control page a chat with an LLM that reads the running pipeline,
+`--assistant NAME` adds to the control page a chat with an LLM that reads the running pipeline,
 measures a change with [`perf.trial`](perf.md#trial) and sets properties, and asks you before it
 does anything else. It needs `--http` on a loopback address, the `assistant` extra
 (`uv pip install 'mixtape[assistant]'`) and the API key of the model's provider in the environment.
 Without `--http`, on another address, or with `--allow-host`, `mixtape run` exits 2. The
-[assistant](assistant.md) page has what it may do, how it is refused, and what the provider
-receives. Its help text:
+[assistant](assistant.md) page has what it may do, [the names, the key and its
+errors](assistant.md#models), how it is refused, and what the provider receives. Its help text:
 
 ```console
-$ mixtape run --help | grep -A4 -e '--assistant'
-  --assistant MODEL            chat with an LLM about the running pipeline on
-                               the page (needs the assistant extra); MODEL is
-                               a pydanticAI model name such as
-                               anthropic:claude-sonnet-4-5, with its API key
-                               in the environment; loopback only
+$ mixtape run --help | grep -A6 -e '--assistant'
+  --assistant NAME             chat with an LLM about the running pipeline on
+                               the page (needs the assistant extra); NAME is a
+                               pydanticAI model name such as anthropic:claude-
+                               sonnet-5-5, a provider for its default model
+                               (anthropic, openai), or auto for the provider
+                               of the key; the key is MIXTAPE_ASSISTANT_KEY or
+                               the provider's own variable; loopback only
 ```
 
 ## Keep the changes: `--edits` { #the-edits-option }
@@ -875,13 +877,15 @@ Every error has a `code`, a stable name that a program matches on. It is the `co
 | `listen_failed` | | `--http` cannot listen for another reason |
 | `assistant_not_loopback` | | `--assistant` on an address that is not [loopback](assistant.md#loopback), or with `--allow-host` |
 | `assistant_model` | | the model that `--assistant` names cannot be made: [an unknown provider, or its API key missing](assistant.md#models) |
+| `assistant_key` | | `MIXTAPE_ASSISTANT_KEY` [does not go with the model](assistant.md#key): another provider's key, an admin key, or `auto` that [cannot tell the provider](assistant.md#auto) |
 | `edits_error` | | the file of `--edits` is for [another pipeline](live-changes.md#persist-refused), cannot be read, or another player keeps it |
 | `connection_failed` | | a [client command](#client) cannot reach the player, or its connection broke |
 | `bad_response` | | the server of a client command does not answer as mixtape does |
 | `timeout` | | the server of a client command did not answer within 30 s (and a command's `timeout` argument): it may still be doing it, and the `hint` of `get`, `set` and `call` says to read its values with `mixtape get` |
 
 A warning has a code too: `unauthenticated` is `--http` on an address other than loopback, which
-nobody has to authenticate to.
+nobody has to authenticate to, and `model_deprecated` is an `--assistant` model that its
+provider [has retired or will retire](assistant.md#deprecated).
 
 ## Exit status
 

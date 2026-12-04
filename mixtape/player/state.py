@@ -195,7 +195,12 @@ class StateMachine:
         self._interrupt_waits(state)
         self._target = state
         self._buffering = False  # the caller's state wins over buffering's pause
-        queued = self._changing is not None and not self._changing.done()
+        # the last change decides until its `set_state` handled it: a failed start it has not
+        # handled yet stops the pipeline that GstBin's retry may have put in `state` already
+        last = self._changing
+        queued = last is not None and (
+            not last.done() or any(wait.call is last for wait in self._state_waiters)
+        )
         if (
             not queued
             and self._host.state == state

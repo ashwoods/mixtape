@@ -190,6 +190,25 @@ async def test_a_failed_start_leaves_the_change_asked_after_it_to_decide():
 
 
 @pytest.mark.asyncio
+async def test_a_play_asked_before_a_failed_start_is_handled_decides():
+    description = "videotestsrc ! pyfaulty name=f mode=start-once ! fakesink"
+    async with Player.from_description(description) as p:
+        first = asyncio.create_task(p.play())
+        await asyncio.sleep(0)  # it queues its change
+        # as on a busy loop: the change failed and GstBin's retry played the pipeline before the
+        # loop handled the failure
+        p._machine._changing.result(5)
+        assert p.state == Gst.State.PLAYING
+        # the play found the pipeline playing and changed nothing, and the failure stopped it
+        # as the last change
+        second = asyncio.create_task(p.play())
+        with pytest.raises(PlayerSetStateError, match="Could not set the pipeline to playing"):
+            await bounded(first)
+        await bounded(second)
+        assert p.state == Gst.State.PLAYING
+
+
+@pytest.mark.asyncio
 async def test_a_start_that_posts_errors_raises_the_first():
     description = "videotestsrc ! pyfaulty name=f mode=start-error ! fakesink"
     async with Player.from_description(description) as p:

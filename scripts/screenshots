@@ -1,0 +1,432 @@
+#!/usr/bin/env python3
+"""Regenerate the screenshots of the control page in docs/images.
+
+    uv run scripts/screenshots [NAME ...]
+
+Each shot starts a pipeline with `mixtape run --http`, opens its page in headless Chrome, which
+this script drives over the DevTools protocol, waits for the state it shows, and saves a PNG of
+the region that matters, in the light theme at twice the pixel density. With names (`ended`,
+`perf-live`, ...) only those shots are taken; without, all of them.
+
+Needs Google Chrome or Chromium (set CHROME to its path when it is not found), the `http` and
+`assistant` extras, and, for perf-live, GStreamer's `x264enc` and the `gst-plugins-rs` tracers
+(see CONTRIBUTING.md). No pipeline or browser is left running when the script ends, fails or is interrupted with
+Ctrl-C.
+"""
+
+import asyncio
+import base64
+import contextlib
+import itertools
+import json
+import os
+import platform
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import urllib.request
+from collections.abc import AsyncIterator, Awaitable, Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import websockets
+
+ROOT = Path(__file__).resolve().parent.parent
+IMAGES = ROOT / "docs" / "images"
+SCALE = 2  # device pixels per CSS pixel: crisp text on a retina screen
+BUDGET = 350_000  # bytes a PNG may weigh before the script warns
+
+
+class ShotError(Exception):
+    pass
+
+
+# ---- Chrome over the DevTools protocol --------------------------------------------------
+
+
+def find_chrome() -> str:
+    if chosen := os.environ.get("CHROME"):
+        if not os.access(chosen, os.X_OK):
+            raise ShotError(f"CHROME={chosen} is not an executable")
+        return chosen
+    candidates = [
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "/Applications/Chromium.app/Contents/MacOS/Chromium",
+        *(
+            found
+            for name in (
+                "google-chrome",
+                "google-chrome-stable",
+                "chromium",
+                "chromium-browser",
+                "chrome",
+            )
+            if (found := shutil.which(name))
+        ),
+    ]
+    for path in candidates:
+        if path and os.access(path, os.X_OK):
+            return path
+    raise ShotError(
+        "No Chrome found: install Google Chrome or Chromium, or set CHROME to its executable"
+    )
+
+
+class Connection:
+    """The DevTools socket of the browser: one reader gives each reply to its caller."""
+
+    def __init__(self, ws: Any) -> None:
+        self._ws = ws
+        self._ids = itertools.count(1)
+        self._calls: dict[int, asyncio.Future[Any]] = {}
+        self._reader = asyncio.create_task(self._read())
+
+    async def _read(self) -> None:
+        with contextlib.suppress(websockets.ConnectionClosed):
+            async for raw in self._ws:
+                message = json.loads(raw)
+                call = self._calls.pop(message.get("id", 0), None)
+                if call is None or call.done():
+                    continue
+                if "error" in message:
+                    call.set_exception(ShotError(f"DevTools: {message['error']}"))
+                else:
+                    call.set_result(message.get("result", {}))
+
+    def close(self) -> None:
+        self._reader.cancel()
+
+    async def send(self, method: str, session: str = "", **params: Any) -> dict[str, Any]:
+        call_id = next(self._ids)
+        self._calls[call_id] = asyncio.get_running_loop().create_future()
+        message: dict[str, Any] = {"id": call_id, "method": method, "params": params}
+        if session:
+            message["sessionId"] = session
+        await self._ws.send(json.dumps(message))
+        return await asyncio.wait_for(self._calls[call_id], 30)
+
+
+class Page:
+    """One tab, driven over a DevTools session."""
+
+    def __init__(self, conn: Connection, session: str) -> None:
+        self._conn = conn
+        self._session = session
+
+    async def send(self, method: str, **params: Any) -> dict[str, Any]:
+        return await self._conn.send(method, self._session, **params)
+
+    async def eval(self, expression: str) -> Any:
+        result = await self.send(
+            "Runtime.evaluate", expression=expression, returnByValue=True, awaitPromise=True
+        )
+        if "exceptionDetails" in result:
+            details = result["exceptionDetails"]
+            text = details.get("exception", {}).get("description") or details["text"]
+            raise ShotError(f"The page raised: {text}")
+        return result["result"].get("value")
+
+    async def wait_for(self, expression: str, what: str, timeout: float = 30) -> None:
+        """Poll a JavaScript expression until it is truthy."""
+        loop = asyncio.get_running_loop()
+        end = loop.time() + timeout
+        while not await self.eval(f"Boolean({expression})"):
+            if loop.time() > end:
+                raise ShotError(f"Timed out after {timeout:.0f} s waiting for {what}")
+            await asyncio.sleep(0.1)
+
+    async def open(self, url: str, width: int, height: int) -> None:
+        await self.send(
+            "Emulation.setDeviceMetricsOverride",
+            width=width,
+            height=height,
+            deviceScaleFactor=SCALE,
+            mobile=False,
+        )
+        await self.send(
+            "Emulation.setEmulatedMedia",
+            features=[{"name": "prefers-color-scheme", "value": "light"}],
+        )
+        await self.send("Page.navigate", url=url)
+
+    async def shoot(self, path: Path, selectors: list[str], pad: int = 8) -> None:
+        """Save a PNG of the box around the elements the selectors name, with a margin."""
+        box = await self.eval(
+            f"""(() => {{
+                const rects = {json.dumps(selectors)}.map((s) => {{
+                    const el = document.querySelector(s);
+                    if (!el) throw new Error("no element " + s);
+                    return el.getBoundingClientRect();
+                }});
+                const left = Math.max(Math.min(...rects.map((r) => r.left)) - {pad}, 0);
+                const top = Math.max(Math.min(...rects.map((r) => r.top)) - {pad}, 0);
+                const right = Math.min(Math.max(...rects.map((r) => r.right)) + {pad}, innerWidth);
+                const bottom = Math.max(...rects.map((r) => r.bottom)) + {pad};
+                return {{x: left + scrollX, y: top + scrollY, w: right - left, h: bottom - top}};
+            }})()"""
+        )
+        await self.save(path, box["x"], box["y"], box["w"], box["h"])
+
+    async def save(self, path: Path, x: float, y: float, width: float, height: float) -> None:
+        shot = await self.send(
+            "Page.captureScreenshot",
+            format="png",
+            captureBeyondViewport=True,
+            clip={"x": x, "y": y, "width": width, "height": height, "scale": 1},
+        )
+        path.write_bytes(base64.b64decode(shot["data"]))
+        size = path.stat().st_size
+        note = f"  (over the {BUDGET // 1000} KB budget)" if size > BUDGET else ""
+        print(f"  {path.relative_to(ROOT)}: {size:,} bytes{note}", flush=True)
+
+
+@contextlib.asynccontextmanager
+async def chrome() -> AsyncIterator[Callable[[], Awaitable[Page]]]:
+    """Run headless Chrome; yields a function that opens a tab."""
+    with tempfile.TemporaryDirectory(prefix="mixtape-shots-") as profile:
+        proc = subprocess.Popen(
+            [
+                find_chrome(),
+                "--headless=new",
+                "--remote-debugging-port=0",
+                f"--user-data-dir={profile}",
+                "--no-first-run",
+                "--no-default-browser-check",
+                "--hide-scrollbars",
+                "--force-color-profile=srgb",
+                "about:blank",
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,  # Chrome's helpers join its group, so one signal ends all
+        )
+        try:
+            port_file = Path(profile, "DevToolsActivePort")
+            for _ in range(300):
+                if port_file.exists() and len(port_file.read_text().splitlines()) >= 2:
+                    break
+                if proc.poll() is not None:
+                    raise ShotError(f"Chrome exited with status {proc.returncode} at start")
+                await asyncio.sleep(0.1)
+            else:
+                raise ShotError("Chrome did not open its DevTools port within 30 s")
+            port, path = port_file.read_text().splitlines()[:2]
+            async with websockets.connect(
+                f"ws://127.0.0.1:{port}{path}", max_size=None, open_timeout=30
+            ) as ws:
+                conn = Connection(ws)
+
+                async def new_tab() -> Page:
+                    target = await conn.send("Target.createTarget", url="about:blank")
+                    attached = await conn.send(
+                        "Target.attachToTarget", targetId=target["targetId"], flatten=True
+                    )
+                    return Page(conn, attached["sessionId"])
+
+                try:
+                    yield new_tab
+                finally:
+                    conn.close()
+        finally:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(proc.pid, signal.SIGTERM)
+            try:
+                await asyncio.get_running_loop().run_in_executor(None, proc.wait, 10)
+            except subprocess.TimeoutExpired:
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(proc.pid, signal.SIGKILL)
+                proc.wait()
+
+
+# ---- a pipeline to look at -------------------------------------------------------------
+
+
+@contextlib.asynccontextmanager
+async def mixtape(*args: str) -> AsyncIterator[str]:
+    """Run `mixtape run --http 0 --json ARGS`; yields the URL of its page, stops it after."""
+    log = tempfile.TemporaryFile()
+    proc = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-m",
+        "mixtape",
+        "run",
+        "--http",
+        "0",
+        "--json",
+        *args,
+        stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=log,
+        cwd=ROOT,
+        start_new_session=True,
+    )
+    assert proc.stdout is not None
+    try:
+        try:
+            line = await asyncio.wait_for(proc.stdout.readline(), 60)
+            url = json.loads(line)["url"]
+        except (TimeoutError, ValueError, KeyError) as exc:
+            log.seek(0)
+            raise ShotError(
+                f"mixtape run did not print its URL: {log.read().decode(errors='replace')[-800:]}"
+            ) from exc
+        yield url
+    finally:
+        if proc.returncode is None:
+            proc.send_signal(signal.SIGINT)
+            try:
+                await asyncio.wait_for(proc.wait(), 20)
+            except TimeoutError:
+                proc.kill()
+                await proc.wait()
+        log.close()
+
+
+def command(url: str, name: str, **body: Any) -> Any:
+    """POST /api/commands/NAME, as the page does."""
+    request = urllib.request.Request(
+        f"{url}/api/commands/{name}",
+        data=json.dumps(body).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(request, timeout=30) as response:
+        return json.load(response)
+
+
+# ---- the shots -------------------------------------------------------------------------
+
+LIVE = "document.getElementById('conn').dataset.state === 'live'"
+NODES = "document.querySelectorAll('#graph .gn').length"
+
+
+def state(name: str) -> str:
+    return f"document.getElementById('state').textContent.trim() === {json.dumps(name)}"
+
+
+@dataclass
+class Shot:
+    name: str
+    run: Callable[[Path, Callable[[], Awaitable[Page]]], Awaitable[None]]
+
+
+async def control_page(path: Path, tab: Callable[[], Awaitable[Page]]) -> None:
+    async with mixtape("examples/studio.py:Studio") as url:
+        page = await tab()
+        await page.open(url, 1200, 800)
+        await page.wait_for(f"{LIVE} && {state('playing')} && {NODES} >= 8", "the Studio graph")
+        await page.wait_for(
+            "!document.querySelector('#graph .gedge.pending')", "the links to negotiate"
+        )
+        await page.eval("new Promise((r) => setTimeout(r, 500))")
+        await page.save(path, 0, 0, 1200, 800)
+
+
+async def graph_edit(path: Path, tab: Callable[[], Awaitable[Page]]) -> None:
+    async with mixtape("examples/studio.py:Studio") as url:
+        page = await tab()
+        await page.open(url, 1200, 900)
+        await page.wait_for(f"{LIVE} && {state('playing')} && {NODES} >= 8", "the Studio graph")
+        command(url, "insert", element="audioamplify name=amp amplification=2", after="vol")
+        await page.wait_for(
+            "/^Undo insert amp/.test(document.querySelector('[data-hist=undo]')?.title)",
+            "the history to name the insert",
+        )
+        await page.wait_for(
+            "!document.querySelector('#graph .gedge.pending')", "the links to negotiate"
+        )
+        plus = (
+            "document.querySelector('.gplus[data-desc=\"Insert an element between vol and amp\"]')"
+        )
+        await page.wait_for(plus, "the + of the vol → amp link")
+        click = '.dispatchEvent(new MouseEvent("click", {bubbles: true, cancelable: true}))'
+        await page.eval(plus + click)
+        await page.wait_for("document.querySelector('.gpop .chip')", "the insert form")
+        await page.eval("new Promise((r) => setTimeout(r, 400))")
+        await page.shoot(path, [".graph-sec", ".gpop"], pad=4)  # the form hangs below
+
+
+async def ended(path: Path, tab: Callable[[], Awaitable[Page]]) -> None:
+    async with mixtape("examples/demo.py:Demo") as url:
+        page = await tab()
+        await page.open(url, 1200, 600)
+        await page.wait_for(f"{state('ended')} && {NODES} >= 2", "the state to read ended", 30)
+        await page.eval("new Promise((r) => setTimeout(r, 400))")
+        await page.shoot(path, ["#bar", ".graph-sec"], pad=0)
+
+
+async def perf_live(path: Path, tab: Callable[[], Awaitable[Page]]) -> None:
+    description = (
+        "videotestsrc name=src is-live=true ! video/x-raw,width=1280,height=720,framerate=30/1"
+        " ! queue name=q"
+        " ! x264enc name=enc speed-preset=ultrafast tune=zerolatency threads=1 bitrate=4000"
+        " ! mp4mux name=mux"
+        " ! filesink name=sink location={}"
+    )
+    with tempfile.TemporaryDirectory(prefix="mixtape-shots-") as tmp:
+        async with mixtape(description.format(Path(tmp, "rec.mp4")), "--feature", "perf") as url:
+            page = await tab()
+            await page.open(url, 1200, 1100)
+            await page.wait_for(f"{LIVE} && {state('playing')}", "the pipeline to play")
+            await page.wait_for(
+                "document.querySelectorAll('.pchart canvas, .pchart svg').length >= 3",
+                "the charts",
+            )
+            await page.wait_for(
+                "document.querySelector('.pchart[data-metric=\"queue.fill\"]')",
+                "the queue chart: the gst-plugins-rs tracers are missing",
+                timeout=5,
+            )
+            await asyncio.sleep(18)  # the charts fill as the seconds go by
+            await page.shoot(path, [".graph-sec", ".perf-sec"], pad=4)
+
+
+async def assistant(path: Path, tab: Callable[[], Awaitable[Page]]) -> None:
+    async with mixtape("examples/studio.py:Studio", "--assistant", "test") as url:
+        page = await tab()
+        await page.open(url, 1280, 800)
+        await page.wait_for(f"{LIVE} && {state('playing')} && {NODES} >= 8", "the Studio graph")
+        await page.wait_for("document.querySelector('.chat-toggle')", "the Assistant button")
+        await page.eval(
+            "document.getElementById('chat').hidden"
+            " && document.querySelector('.chat-toggle').click()"
+        )
+        await page.wait_for(
+            "!document.getElementById('chat').hidden && document.querySelector('.chat-example')",
+            "the assistant's suggestions",
+        )
+        await page.eval("new Promise((r) => setTimeout(r, 500))")
+        await page.save(path, 0, 0, 1280, 800)
+
+
+SHOTS = [
+    Shot("control-page", control_page),
+    Shot("graph-edit", graph_edit),
+    Shot("ended", ended),
+    Shot("perf-live", perf_live),
+    Shot("assistant", assistant),
+]
+
+
+async def main(names: list[str]) -> None:
+    known = {shot.name for shot in SHOTS}
+    if unknown := [n for n in names if n not in known]:
+        raise ShotError(f"No shot {', '.join(unknown)}; they are {', '.join(sorted(known))}")
+    IMAGES.mkdir(parents=True, exist_ok=True)
+    async with chrome() as tab:
+        for shot in SHOTS:
+            if names and shot.name not in names:
+                continue
+            print(f"{shot.name} ...", flush=True)
+            await shot.run(IMAGES / f"{shot.name}.png", tab)
+
+
+if __name__ == "__main__":
+    if platform.system() not in ("Darwin", "Linux"):
+        sys.exit("scripts/screenshots runs on macOS and Linux")
+    try:
+        asyncio.run(main(sys.argv[1:]))
+    except ShotError as exc:
+        sys.exit(f"scripts/screenshots: {exc}")

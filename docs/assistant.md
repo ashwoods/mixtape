@@ -140,6 +140,10 @@ approve or deny each call that asks, a Stop button that ends the turn, and Undo.
 after 30 requests to the model or 60 calls of tools. Each chat has its own history, and closing
 the page ends a running turn.
 
+A new chat shows three questions to start from, such as "Why is a queue filling up?":
+
+![The control page with the assistant panel open and empty: a line that says to ask about the running pipeline, three suggested questions, and the box to type in](images/assistant.png)
+
 The page and the server talk over a WebSocket, `/api/assistant/chat`, and the page reads the
 model and the number of changes from `/api/assistant`, which answers 200 with `{"model": null,
 "changes": 0}` when the server has no assistant. Both belong to the page: their messages

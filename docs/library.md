@@ -59,6 +59,24 @@ live ones too, and a `filesink` opens its file again and writes it from the star
 --8<-- "examples/lib_until_eos.py:until_eos"
 ```
 
+A stream that has no end of its own ends when you say so: the built-in `eos` command sends an
+EOS and returns when it reaches the sinks, while the pipeline plays. `ended` is `True` from then
+on, the pipeline is still `playing`, and `play()` starts the stream again from the start, which
+sets `ended` back to `False`:
+
+```mermaid
+%%{init: {"flowchart": {"nodeSpacing": 20, "rankSpacing": 24, "subGraphTitleMargin": {"top": 4, "bottom": 12}}}}%%
+flowchart LR
+  %% ended
+  p0n0["videotestsrc"]
+  p0n1["fakesink"]
+  p0n0 --> p0n1
+```
+
+```python
+--8<-- "examples/lib_ended.py:ended"
+```
+
 [`Player.run`](reference.md#mixtape.Player.run) is the shortcut for a script: it plays a
 description (or a `Gst.Pipeline`) until EOS, tears the player down and returns. It starts the
 loop itself, so it cannot be called from a coroutine. It raises `TimeoutError` when `timeout`
@@ -94,7 +112,26 @@ Only elements with a name of your own are in the model:
 pipeline, `src` and `sink` here, and not `videotestsrc0`. Give a name to what you want to
 read and set, pass `expose=["videotestsrc0"]` to expose the elements of a name, also those that
 come later, or pass `expose_all=True` to expose every element. A running player exposes a name
-with its [`expose` command](concepts.md#only-named-elements-are-exposed).
+with its [`expose` command](concepts.md#only-named-elements-are-exposed). Until then
+`audiotestsrc0` is refused; after it, its properties can be read and set:
+
+```mermaid
+%%{init: {"flowchart": {"nodeSpacing": 20, "rankSpacing": 24, "subGraphTitleMargin": {"top": 4, "bottom": 12}}}}%%
+flowchart LR
+  %% expose
+  p0n0["audiotestsrc"]
+  p0n1["<b>vol</b><br>volume"]
+  p0n2["<b>sink</b><br>fakesink"]
+  p0n0 --> p0n1
+  p0n1 --> p0n2
+```
+
+```python
+--8<-- "examples/lib_expose.py:expose"
+```
+
+`mixtape call 8047 expose element=audiotestsrc0` does the same on a server: see
+[the client](cli.md#client).
 
 ## Subclass Player
 
@@ -169,6 +206,9 @@ the command of the test card:
 $ mixtape inspect examples/testcard.py:Testcard | grep 'show('
   show(pattern: smpte|ball|snow = smpte)                  Show a test pattern.
 ```
+
+`Studio`, in [Changing the pipeline live](live-changes.md#own-command), is a larger player of
+this kind: two aliases, and a command that puts an element in the pipeline while it plays.
 
 See [Command line](cli.md) for what else `mixtape run` and `mixtape inspect` do with a class,
 and [HTTP API](http.md) for the control page it gets.

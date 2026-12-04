@@ -163,20 +163,28 @@ platform still skips.
 
 ### Screenshots
 
-The pictures of the control page in `docs/images/` (`control-page`, `graph-edit`, `ended`,
-`perf-live` and `assistant`) come from `scripts/screenshots`: it runs each example with
-`mixtape run --http`, drives headless Chrome over the DevTools protocol and saves the PNGs in the
-light theme. Run it after a change to the page, and commit the images:
+The pictures of the control page in `docs/images/` come from `scripts/screenshots`: it runs each
+example with `mixtape run --http`, drives headless Chrome over the DevTools protocol and saves
+the PNGs in the light theme. Its shots are `control-page`, `graph-edit`, `ended`, `perf-live`,
+`assistant`, `element-props`, `commands-unavailable`, `notice-error`, `assistant-answer`,
+`studio-preview`, `preview-strip`, `preview-branch`, `preview-audio` and `live-branch`. Run it
+after a change to the page, and commit the images:
 
 ```console
-$ uv run scripts/screenshots              # all five, about a minute
+$ uv run scripts/screenshots              # all fourteen, about a minute and a half
 $ uv run scripts/screenshots ended        # or only the ones you name
 ```
 
 It needs Google Chrome or Chromium (set `CHROME` to its path when the script does not find it),
 the `http` and `assistant` extras (`uv sync` installs them), and, for `perf-live`, `x264enc` and
-the `gst-plugins-rs` tracers ([Perf](docs/perf.md) says where they come from). Nothing else:
-the `assistant` shot uses pydantic-ai's test model, which needs no API key.
+the `gst-plugins-rs` tracers ([Perf](docs/perf.md) says where they come from). Besides:
+
+- The Preview shots (`studio-preview`, `preview-strip`, `preview-branch`, `preview-audio` and
+  `live-branch`) build `mixtapesink` with `scripts/build-sink`, so they need cargo and the
+  GStreamer development files, as [Set up](#set-up) says.
+- `assistant` uses pydantic-ai's test model and `assistant-answer` a scripted one, in
+  `scripts/screenshot_assistant.py`: neither needs an API key.
+- ImageMagick's `magick`, if it is installed, shrinks each PNG to 256 colours.
 
 ## .ultimate
 

@@ -405,6 +405,12 @@ The first Ctrl-C sends an EOS, stops, and exits 0, and `--timeout` does the same
 with no such notice. A port that is taken exits 1: see
 [Troubleshooting](troubleshooting.md#port-in-use).
 
+The page shows the error in its notices bar, under the header: a red *ERROR* with the message and
+the time, *Details* to open the debug text, and × to dismiss it. This is the page of
+`filesrc location=/nonexistent/missing.mp4 ! fakesink`, with its state back at null:
+
+![The header of the control page after a pipeline error: the state is null, and a red notice reads ERROR, filesrc0: Resource not found., with Details, the time and a close button; the graph of filesrc0 and fakesink0 is below](images/notice-error.png)
+
 ### Wait until it listens { #http-ready }
 
 `Serving on` is a notice for a person, on stderr. A program that starts the server waits for

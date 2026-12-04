@@ -148,6 +148,11 @@ the unmute control. The page waits about a second and a half for a picture befor
 there is none. The meter follows the sound whether it is muted or not. It needs the
 [secure context](#secure-context) that sound needs.
 
+![The graph and the Preview strip of the sound-only pipeline: audiotestsrc0 linked to the mixtapesink tone, and under it a dark tile headed tone, audio · mono, with a dashed level meter showing a tick, and the Unmute control](images/preview-audio.png)
+
+Look at the tile: it is headed `tone` with "audio · mono", where a video tile has a size. The
+dashes are the level meter, the raised bar is a tick passing, and Unmute is on the right.
+
 ## A file that ends { #file }
 
 A source that ends sends an EOS. The stream sends nothing more, and the page learns of the end

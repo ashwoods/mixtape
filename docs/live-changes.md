@@ -326,6 +326,38 @@ link from `vol` to `amp`, with an audio capsfilter as a *Try* chip to click:
 `GET /api/graph` gives each node its `edits`, the commands from this page that its pads and
 links allow on it, and the page draws a control only where one applies.
 
+### A branch you can see { #see-branch }
+
+A branch that ends in a [`mixtapesink`](preview.md) shows on the page, as a tile. This
+`StudioPreview` is the `Studio` with `mixtapesink` for its screen and its thumbnail, and the tone
+plays on the screen's sound:
+
+```python
+--8<-- "examples/studio_preview.py:player"
+```
+
+The server plays it, and `branch` links a third chain to the tee `t`: the same picture, with its
+colour taken out. The command prints the keys of the elements that it put in:
+
+```console
+$ rm -f /tmp/ready
+$ mixtape run --http 8047 --json examples/studio_preview.py:StudioPreview > /tmp/ready 2>/dev/null &
+$ until [ -s /tmp/ready ] || ! kill -0 $!; do sleep 0.2; done
+$ until [ "$(mixtape get 8047 state)" = playing ]; do sleep 0.2; done
+$ mixtape call 8047 branch tee=t "element=queue ! videobalance saturation=0 ! mixtapesink name=grey"
+$ kill -INT $!; wait
+["queue2", "videobalance0", "grey"]
+```
+
+In the page, `grey` is a third sink in the graph and a third tile in the Preview strip, next to
+the two in colour, and the graph's *Undo* names the branch. *Undo* takes the branch and its tile
+off again:
+
+![The graph and the Preview strip of the StudioPreview after the branch: a third branch from the tee t, through queue2 and videobalance0, into the mixtapesink grey, a grey tile in the strip next to the colour tiles of screen and thumb, and "Undo branch t: queue ! videobalance ! g…" in the graph's header](images/live-branch.png)
+
+`mixtapesink` is optional: it is the `sink` extra of mixtape, and [Watch a pipeline in the
+browser](preview.md#install) installs it.
+
 ## How a playing pipeline is changed { #how }
 
 Elements cannot be linked or unlinked while data flows through them. In NULL or READY, and at the

@@ -129,9 +129,16 @@ Serving on http://127.0.0.1:8047
 ```
 
 Open that address for a control page. It is generated from the player's model: this is the
-page of `examples/studio.py`, a `Player` subclass with a test card, a tone and two commands:
+page of `examples/studio_preview.py`, a `Player` subclass with a test card, a tone and two
+commands, and `mixtapesink` for its sinks. Under the graph, the Preview strip plays the picture
+and the sound live, here the `screen` and `thumb` tiles:
 
-![The control page of the Studio player: the graph of its pipeline, the sections of its elements, its commands show and mirror and its properties gain and pattern](https://raw.githubusercontent.com/ashwoods/mixtape/main/docs/images/control-page.png)
+![The control page of the StudioPreview player: the graph of its pipeline, a tee feeding the mixtapesinks screen and thumb, and under it the Preview strip with a live tile of a test card for each, screen with an Unmute control for the tone](https://raw.githubusercontent.com/ashwoods/mixtape/main/docs/images/studio-preview.png)
+
+`mixtapesink` is optional (`mixtape[sink]`): [Watch a pipeline in the
+browser](https://shashi.to/mixtape/preview/) installs it, and the
+[HTTP API](https://shashi.to/mixtape/http/#the-control-page) page has the whole control page,
+with its commands and properties.
 
 The [documentation](https://shashi.to/mixtape/) covers the command line,
 writing an application with `Player`, the HTTP API, measuring performance, a WebRTC client and

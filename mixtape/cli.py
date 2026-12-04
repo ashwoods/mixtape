@@ -16,6 +16,7 @@ import re
 import signal
 import socket
 import sys
+import tomllib
 import urllib.parse
 from collections.abc import AsyncIterator, Iterable, Sequence
 from pathlib import Path
@@ -562,9 +563,22 @@ LOOPBACK = (
 )
 
 
+INSTALLER = "curl --proto '=https' --tlsv1.2 -LsSf https://shashi.to/mixtape/install.sh"
+"""The command that fetches mixtape's installer, docs/install.sh"""
+
+
 def _install(extra: str) -> str:
-    """The hint of a missing extra: the command that installs it, with uv and with pip."""
-    return f"uv pip install 'mixtape[{extra}]', or pip install 'mixtape[{extra}]'"
+    """The hint of a missing extra: the command that installs it, with uv and with pip, or in a
+    uv tool venv (which the installer makes) the installer again with the extras the tool has and
+    this one: reinstalling with uv would drop the system's packages the installer lets the venv
+    see on Linux."""
+    receipt = Path(sys.prefix, "uv-receipt.toml")
+    if not receipt.exists():
+        return f"uv pip install 'mixtape[{extra}]', or pip install 'mixtape[{extra}]'"
+    requirements = tomllib.loads(receipt.read_text())["tool"]["requirements"]
+    had: list[str] = next((r.get("extras", []) for r in requirements if r["name"] == "mixtape"), [])
+    extras = sorted({*had, extra} - {"gst"})  # the installer adds gst itself, on macOS
+    return f"{INSTALLER} | env MIXTAPE_EXTRAS={','.join(extras)} sh"
 
 
 def _assistant_usable(http: HttpAddress | None, option: str = "--assistant") -> bool:

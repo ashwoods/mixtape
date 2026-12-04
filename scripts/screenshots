@@ -9,14 +9,16 @@ the region that matters, in the light theme at twice the pixel density. With nam
 `perf-live`, ...) only those shots are taken; without, all of them.
 
 Needs Google Chrome or Chromium (set CHROME to its path when it is not found), the `http` and
-`assistant` extras, and, for perf-live, GStreamer's `x264enc` and the `gst-plugins-rs` tracers
-(see CONTRIBUTING.md). No pipeline or browser is left running when the script ends, fails or is interrupted with
-Ctrl-C.
+`assistant` extras, for perf-live GStreamer's `x264enc` and the `gst-plugins-rs` tracers, and for
+the shots of the Preview strip cargo, which builds mixtapesink with scripts/build-sink (see
+CONTRIBUTING.md). A shot of live video waits for the tiles to draw frames. No pipeline or
+browser is left running when the script ends, fails or is interrupted with Ctrl-C.
 """
 
 import asyncio
 import base64
 import contextlib
+import functools
 import itertools
 import json
 import os
@@ -178,6 +180,12 @@ class Page:
             clip={"x": x, "y": y, "width": width, "height": height, "scale": 1},
         )
         path.write_bytes(base64.b64decode(shot["data"]))
+        if path.stat().st_size > BUDGET and shutil.which("magick"):
+            # a picture of video: 256 colours, with no dither, keep the text and the frames sharp
+            subprocess.run(
+                ["magick", str(path), "-strip", "-colors", "256", "-dither", "None", str(path)],
+                check=True,
+            )
         size = path.stat().st_size
         note = f"  (over the {BUDGET // 1000} KB budget)" if size > BUDGET else ""
         print(f"  {path.relative_to(ROOT)}: {size:,} bytes{note}", flush=True)
@@ -244,23 +252,39 @@ async def chrome() -> AsyncIterator[Callable[[], Awaitable[Page]]]:
 # ---- a pipeline to look at -------------------------------------------------------------
 
 
+@functools.cache
+def sink_plugin() -> str:
+    """The folder of mixtapesink, which scripts/build-sink builds with cargo and prints."""
+    try:
+        built = subprocess.run(
+            [str(ROOT / "scripts" / "build-sink")], capture_output=True, text=True, check=True
+        )
+    except (OSError, subprocess.CalledProcessError) as exc:
+        detail = getattr(exc, "stderr", "") or str(exc)
+        raise ShotError(f"scripts/build-sink could not build mixtapesink: {detail[-800:]}") from exc
+    return built.stdout.strip()
+
+
 @contextlib.asynccontextmanager
-async def mixtape(*args: str) -> AsyncIterator[str]:
-    """Run `mixtape run --http 0 --json ARGS`; yields the URL of its page, stops it after."""
+async def mixtape(*args: str, sink: bool = False, program: str | None = None) -> AsyncIterator[str]:
+    """Run `mixtape run --http 0 --json ARGS`, or the Python `program` that prints its URL the
+    same way, with mixtapesink on GST_PLUGIN_PATH for `sink`; yields the URL of its page,
+    stops it after."""
+    env = dict(os.environ)
+    if sink:
+        env["GST_PLUGIN_PATH"] = os.pathsep.join(
+            filter(None, [sink_plugin(), os.environ.get("GST_PLUGIN_PATH")])
+        )
     log = tempfile.TemporaryFile()
+    argv = [program] if program else ["-m", "mixtape", "run", "--http", "0", "--json", *args]
     proc = await asyncio.create_subprocess_exec(
         sys.executable,
-        "-m",
-        "mixtape",
-        "run",
-        "--http",
-        "0",
-        "--json",
-        *args,
+        *argv,
         stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
         stderr=log,
         cwd=ROOT,
+        env=env,
         start_new_session=True,
     )
     assert proc.stdout is not None
@@ -304,6 +328,36 @@ NODES = "document.querySelectorAll('#graph .gn').length"
 
 def state(name: str) -> str:
     return f"document.getElementById('state').textContent.trim() === {json.dumps(name)}"
+
+
+def tiles(n: int) -> str:
+    """`n` tiles of the Preview strip are live and have drawn real frames."""
+    return (
+        "(window.mixtapePreview ? mixtapePreview.stats() : [])"
+        f".filter((s) => s.state === 'live' && s.frames >= 30).length >= {n}"
+    )
+
+
+NEGOTIATED = "!document.querySelector('#graph .gedge.pending')"
+
+# preview.md's pipelines: a tee to two sinks, one with sound, and the branch it gets
+SEVERAL = (
+    "videotestsrc is-live=true pattern=smpte ! video/x-raw,width=640,height=360"
+    " ! tee name=t"
+    " t. ! queue ! mixtapesink name=big"
+    " audiotestsrc is-live=true wave=ticks ! big."
+    " t. ! queue ! videoscale ! video/x-raw,width=320,height=180 ! mixtapesink name=small"
+)
+EDGES = "queue ! videoconvert ! edgetv ! mixtapesink name=edges"
+# live-changes.md's branch of the StudioPreview
+GREY = "queue ! videobalance saturation=0 ! mixtapesink name=grey"
+# what scripts/screenshot_assistant.py's model answers
+ASK = "The ticks are too loud, turn them down a bit"
+
+
+async def pause(page: Page, ms: int) -> None:
+    """Let the page draw what it just got."""
+    await page.eval(f"new Promise((r) => setTimeout(r, {ms}))")
 
 
 @dataclass
@@ -401,12 +455,161 @@ async def assistant(path: Path, tab: Callable[[], Awaitable[Page]]) -> None:
         await page.save(path, 0, 0, 1280, 800)
 
 
+async def element_props(path: Path, tab: Callable[[], Awaitable[Page]]) -> None:
+    async with mixtape("examples/studio.py:Studio") as url:
+        page = await tab()
+        await page.open(url, 1200, 1400)
+        await page.wait_for(f"{LIVE} && {state('playing')} && {NODES} >= 8", "the Studio graph")
+        cam = "document.querySelector('details.el[data-element=\"cam\"]')"
+        await page.wait_for(cam, "the section of cam")
+        await page.eval(f"{cam}.open || {cam}.querySelector('summary').click()")
+        row = f"{cam}.querySelector('.rows > .row:nth-child(8)')"
+        await page.wait_for(f"{cam}.open && {row}?.offsetHeight > 0", "the controls of cam")
+        await pause(page, 400)
+        # its head and the first rows: a number, a switch, a choice and the modified ones
+        await page.shoot(
+            path,
+            [
+                'details.el[data-element="cam"] > summary',
+                'details.el[data-element="cam"] .rows > .row:nth-child(8)',
+            ],
+            pad=4,
+        )
+
+
+async def commands_unavailable(path: Path, tab: Callable[[], Awaitable[Page]]) -> None:
+    async with mixtape("examples/lib_available.py:Recorder") as url:
+        page = await tab()
+        await page.open(url, 1200, 700)
+        await page.wait_for(f"{LIVE} && {state('playing')}", "the pipeline to play")
+        await page.wait_for(
+            "[...document.querySelectorAll('.cmd .why')]"
+            ".some((w) => w.textContent === 'Not recording')",
+            "the reason finish cannot run",
+        )
+        await pause(page, 400)
+        await page.shoot(path, [".side"], pad=4)
+
+
+async def notice_error(path: Path, tab: Callable[[], Awaitable[Page]]) -> None:
+    async with mixtape("filesrc location=/nonexistent/missing.mp4 ! fakesink") as url:
+        page = await tab()
+        await page.open(url, 1200, 600)
+        await page.wait_for(
+            f"{LIVE} && document.querySelector('.notice.error') && {NODES} >= 2", "the error"
+        )
+        await pause(page, 400)
+        await page.shoot(path, ["#bar", ".graph-sec"], pad=0)
+
+
+async def assistant_answer(path: Path, tab: Callable[[], Awaitable[Page]]) -> None:
+    # a scripted model, so that the answer is the same each time and needs no key
+    async with mixtape(program="scripts/screenshot_assistant.py") as url:
+        page = await tab()
+        await page.open(url, 1280, 900)
+        await page.wait_for(f"{LIVE} && {state('playing')} && {NODES} >= 8", "the Studio graph")
+        await page.wait_for("document.querySelector('.chat-toggle')", "the Assistant button")
+        await page.eval(
+            "document.getElementById('chat').hidden"
+            " && document.querySelector('.chat-toggle').click()"
+        )
+        model = "document.querySelector('.chat-model')?.textContent"
+        await page.wait_for(f"{model}?.endsWith('scripted')", "the assistant")
+        await page.eval(
+            "(() => { const box = document.querySelector('.chat-in');"
+            f" box.value = {json.dumps(ASK)}; box.dispatchEvent(new Event('input'));"
+            " document.querySelector('.chat-send').click(); })()"
+        )
+        await page.wait_for(
+            "document.querySelector('.chat-status.usage')", "the assistant's answer"
+        )
+        await pause(page, 500)
+        # down to the gain the answer set
+        await page.save(path, 0, 0, 1280, 680)
+
+
+async def studio_preview(path: Path, tab: Callable[[], Awaitable[Page]]) -> None:
+    async with mixtape("examples/studio_preview.py:StudioPreview", sink=True) as url:
+        page = await tab()
+        await page.open(url, 1200, 900)
+        await page.wait_for(f"{LIVE} && {state('playing')} && {NODES} >= 8", "the Studio graph")
+        await page.wait_for(f"{tiles(2)} && {NEGOTIATED}", "both tiles to draw frames")
+        await pause(page, 500)
+        await page.shoot(path, ["#bar", ".graph-sec", ".pv-sec"], pad=0)
+
+
+async def preview_strip(path: Path, tab: Callable[[], Awaitable[Page]]) -> None:
+    async with mixtape(SEVERAL, sink=True) as url:
+        page = await tab()
+        await page.open(url, 1100, 900)
+        await page.wait_for(f"{LIVE} && {state('playing')}", "the pipeline to play")
+        await page.wait_for(f"{tiles(2)} && {NEGOTIATED}", "both tiles to draw frames")
+        await pause(page, 500)
+        await page.shoot(path, ["#bar", ".graph-sec", ".pv-sec"], pad=0)
+
+
+async def preview_branch(path: Path, tab: Callable[[], Awaitable[Page]]) -> None:
+    async with mixtape(SEVERAL, sink=True) as url:
+        page = await tab()
+        await page.open(url, 1100, 1000)
+        await page.wait_for(f"{LIVE} && {state('playing')}", "the pipeline to play")
+        await page.wait_for(tiles(2), "both tiles to draw frames")
+        command(url, "branch", tee="t", element=EDGES)
+        await page.wait_for(
+            "/^Undo branch t/.test(document.querySelector('[data-hist=undo]')?.title)",
+            "the history to name the branch",
+        )
+        await page.wait_for(f"{tiles(3)} && {NEGOTIATED}", "the third tile to draw frames")
+        await pause(page, 500)
+        await page.shoot(path, ["#bar", ".graph-sec", ".pv-sec"], pad=0)
+
+
+async def preview_audio(path: Path, tab: Callable[[], Awaitable[Page]]) -> None:
+    async with mixtape(
+        "audiotestsrc is-live=true wave=ticks ! mixtapesink name=tone", sink=True
+    ) as url:
+        page = await tab()
+        await page.open(url, 900, 600)
+        await page.wait_for(f"{LIVE} && {state('playing')}", "the pipeline to play")
+        await page.wait_for(
+            "document.querySelector('.pv.audio-only[data-state=live]')", "the level meter"
+        )
+        await asyncio.sleep(4)  # the meter scrolls in as the sound comes
+        await page.shoot(path, [".graph-sec", ".pv-sec"], pad=4)
+
+
+async def live_branch(path: Path, tab: Callable[[], Awaitable[Page]]) -> None:
+    async with mixtape("examples/studio_preview.py:StudioPreview", sink=True) as url:
+        page = await tab()
+        await page.open(url, 1280, 1000)
+        await page.wait_for(f"{LIVE} && {state('playing')} && {NODES} >= 8", "the Studio graph")
+        await page.wait_for(tiles(2), "both tiles to draw frames")
+        command(url, "branch", tee="t", element=GREY)
+        await page.wait_for(
+            "/^Undo branch t/.test(document.querySelector('[data-hist=undo]')?.title)",
+            "the history to name the branch",
+        )
+        await page.wait_for(f"{tiles(3)} && {NEGOTIATED}", "the grey tile to draw frames")
+        await pause(page, 500)
+        await page.shoot(path, [".graph-sec", ".pv-sec"], pad=4)
+
+
 SHOTS = [
     Shot("control-page", control_page),
     Shot("graph-edit", graph_edit),
     Shot("ended", ended),
     Shot("perf-live", perf_live),
     Shot("assistant", assistant),
+    Shot("element-props", element_props),
+    Shot("commands-unavailable", commands_unavailable),
+    Shot("notice-error", notice_error),
+    Shot("assistant-answer", assistant_answer),
+    # with mixtapesink, which scripts/build-sink builds
+    Shot("studio-preview", studio_preview),
+    Shot("preview-strip", preview_strip),
+    Shot("preview-branch", preview_branch),
+    Shot("preview-audio", preview_audio),
+    Shot("live-branch", live_branch),
 ]
 
 

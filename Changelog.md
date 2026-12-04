@@ -159,7 +159,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the loop read its messages ended the wait first.
 - A play right after a stop that fails is not left waiting for its state forever: the bus
   GStreamer flushes for the failed stop is reopened before the play runs.
-- A play asked while a start that failed was not handled yet decides the state again. On a
+- A play asked while a start that failed was not handled yet decides the state. On a
   busy machine, GstBin's retry could leave the pipeline playing before the loop read the
   failure: the play changed nothing, and the failure then stopped the pipeline.
 

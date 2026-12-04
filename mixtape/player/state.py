@@ -53,12 +53,14 @@ def _await_retry(pipeline: Gst.Pipeline, timeout: float) -> None:
 class _StateWait:
     """A wait for a state and the change it waits for. `published` says the last state message
     of the pipeline published while the change still ran was the state, which only a recheck
-    once the change is done can tell from a stale one."""
+    once the change is done can tell from a stale one. `handled` says `set_state` read what
+    the change returned."""
 
     state: Gst.State
     future: asyncio.Future[None]
     call: concurrent.futures.Future[_Changed]
     published: bool = False
+    handled: bool = False
 
 
 class Host(Protocol):
@@ -199,7 +201,8 @@ class StateMachine:
         # handled yet stops the pipeline that GstBin's retry may have put in `state` already
         last = self._changing
         queued = last is not None and (
-            not last.done() or any(wait.call is last for wait in self._state_waiters)
+            not last.done()
+            or any(wait.call is last and not wait.handled for wait in self._state_waiters)
         )
         if (
             not queued
@@ -224,6 +227,7 @@ class StateMachine:
             if not done:
                 raise self._mark_stuck(state, call)
             old, ret = change.result()
+            waiter.handled = True
             if state == Gst.State.NULL and ret != Gst.StateChangeReturn.FAILURE:
                 self._published_null(old)
             if downward:

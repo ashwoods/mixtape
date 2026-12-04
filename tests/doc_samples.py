@@ -324,6 +324,12 @@ SCRUBBED = ("GST_DEBUG", "GST_DEBUG_FILE", "GST_DEBUG_DUMP_DOT_DIR", "GST_TRACER
 PORTS = ("8047", "8048", "8101", "8102")
 
 
+# Lines the machine prints, not the command: dropped from a command's output, whole lines only.
+# - GitHub's macOS runners are virtual machines whose VideoToolbox forwards to the host: it prints
+#   this to stderr itself, not through GStreamer's log, when mixtapesink's vtenc_h264 starts
+NOISE = frozenset({"IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver"})
+
+
 def free_port() -> str:
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -364,6 +370,7 @@ def run_command(command: str, tmp_path: Path, timeout: int) -> tuple[str, int, b
         timed_out = True
     for page, free in ports.items():
         out = re.sub(rf"\b{free}\b", page, out)
+    out = "".join(line for line in out.splitlines(keepends=True) if line.rstrip() not in NOISE)
     status = proc.returncode
     return out, 128 - status if status < 0 else status, timed_out
 

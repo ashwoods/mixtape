@@ -163,3 +163,12 @@ def test_graph(sample: Sample) -> None:
 
 def test_samples_say_why_they_are_not_run() -> None:
     assert [s.id for s in SAMPLES if s.kind == "not-run" and not s.why] == []
+
+
+def test_the_machines_own_lines_are_dropped(tmp_path: Path) -> None:
+    """VideoToolbox on GitHub's macOS runners prints a line of its own to stderr: it is not the
+    command's output, but a line that only contains it is."""
+    noise = "IOServiceMatchingfailed for: AppleM2ScalerParavirtDriver"
+    command = f"echo a; echo '{noise}' >&2; echo b; echo 'c {noise}'"
+    out, status, timed_out = run_command(command, tmp_path, 10)
+    assert (out, status, timed_out) == (f"a\nb\nc {noise}\n", 0, False)

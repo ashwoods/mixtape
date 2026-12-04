@@ -14,6 +14,7 @@ Needs Google Chrome or Chromium (set CHROME to its path when it is not found), t
 """
 
 import asyncio
+import base64
 import contextlib
 import itertools
 import json
@@ -169,8 +170,6 @@ class Page:
         await self.save(path, box["x"], box["y"], box["w"], box["h"])
 
     async def save(self, path: Path, x: float, y: float, width: float, height: float) -> None:
-        import base64
-
         shot = await self.send(
             "Page.captureScreenshot",
             format="png",

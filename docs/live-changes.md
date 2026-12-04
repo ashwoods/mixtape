@@ -318,11 +318,12 @@ $ kill -INT $!; wait
 
 The [control page](http.md#the-control-page) disables the commands that cannot run, with the
 reason, and runs these commands on its graph, with *Undo* and *Redo* in the graph's header.
-Here the page has just run `insert amp after vol`, and *Undo insert amp after vol* is in the
-header. The form to insert another element is open on the link from `vol` to `amp`,
-with an audio capsfilter as a *Try* chip to click:
+Here the page of the [`Studio`](#own-command) has just run `insert amp after vol`, and
+*Undo insert amp after vol* is in the header. The form to insert another element is open on the
+link from `vol` to `amp`, with an audio capsfilter as a *Try* chip to click:
 
-![The graph of the control page after "insert amp after vol": the header says "Undo insert amp after vol", and the form "Insert between vol and amp" is open on the link from vol to amp, with a capsfilter as a Try chip](images/graph-edit.png)
+![The graph of the Studio's control page after "insert amp after vol": the header says "Undo insert amp after vol", and the form "Insert between vol and amp" is open on the link from vol to amp, with a capsfilter as a Try chip](images/graph-edit.png)
+
 `GET /api/graph` gives each node its `edits`, the commands from this page that its pads and
 links allow on it, and the page draws a control only where one applies.
 

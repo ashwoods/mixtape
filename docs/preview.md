@@ -150,8 +150,8 @@ there is none. The meter follows the sound whether it is muted or not. It needs 
 
 ## A file that ends { #file }
 
-A source that ends sends an EOS, and the sink passes it to the page. This writes a clip of ten
-seconds, with `jpegenc` and `avimux` from gst-plugins-good, and plays it from its file:
+A source that ends sends an EOS. The stream sends nothing more, and the page learns of the end
+from the pipeline. This writes a clip of ten seconds, with `jpegenc` and `avimux` from gst-plugins-good, and plays it from its file:
 
 ```console
 $ mixtape run "videotestsrc num-buffers=300 ! jpegenc ! avimux ! filesink location=/tmp/clip.avi"

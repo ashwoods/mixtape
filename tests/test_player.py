@@ -30,6 +30,7 @@ from mixtape.exceptions import (
     PlayerPipelineError,
     PlayerSetStateError,
 )
+from mixtape.player.bus import Bus
 from tests.players import Recorder
 
 LIVE = "videotestsrc is-live=true ! fakesink sync=true"
@@ -300,6 +301,47 @@ async def test_a_state_is_published_before_the_wait_for_it_returns(sink: str):
     async with Player.from_description(f"videotestsrc ! {sink}") as player:
         stream = player.events()
         await player.play()
+        published = []
+        while not stream._queue.empty():
+            published.append(stream._queue.get_nowait())
+        assert [e.new for e in published if isinstance(e, StateChanged)][-1] == Gst.State.PLAYING
+
+
+@pytest.mark.asyncio
+async def test_an_async_play_waits_for_its_state_on_the_bus_after_its_change_returned(
+    monkeypatch,
+):
+    # the pipeline can reach PLAYING on a streaming thread before the loop reads its messages
+    held: list[Gst.Message] = []
+    holding = True
+
+    def drain(bus: Bus) -> None:
+        while (message := bus._host.bus.pop()) is not None:
+            held.append(message) if holding else bus._handle(message)
+
+    monkeypatch.setattr(Bus, "drain", drain)
+    async with Player.from_description("videotestsrc ! fakesink") as player:
+        set_state = player.pipeline.set_state
+
+        def played(state: Gst.State) -> Gst.StateChangeReturn:
+            ret = set_state(state)
+            player.pipeline.get_state(5 * Gst.SECOND)  # PLAYING, its messages held
+            return ret
+
+        player.pipeline.set_state = played
+        stream = player.events()
+        play = asyncio.create_task(player.play())
+        while not player._machine._state_waiters:
+            await asyncio.sleep(0)
+        call = player._machine._state_waiters[0].call
+        assert (await bounded(asyncio.wrap_future(call)))[1] == Gst.StateChangeReturn.ASYNC
+        await asyncio.wait([play], timeout=0.1)  # a wait that ends on the state alone ends here
+        assert not play.done()
+
+        holding = False
+        for message in held:
+            player._bus._handle(message)
+        await bounded(play)
         published = []
         while not stream._queue.empty():
             published.append(stream._queue.get_nowait())

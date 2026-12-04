@@ -15,7 +15,7 @@ SAMPLES: list[Sample] = [
     not_run(PAGE, "editable", "^uv pip install -e", "installs the checkout the tests run in"),
     run(PAGE, "first-run", 'mixtape run "videotestsrc num-buffers=60', exact=True),
     run(PAGE, "failure", 'mixtape run "videotestsrc ! nosuchelement"', exact=True),
-    not_run(PAGE, "http", "mixtape run --http 8047", "opens a video window"),
+    not_run(PAGE, "http", "autovideosink", "opens a video window"),
     output(
         PAGE,
         "http-serving",
@@ -24,6 +24,14 @@ SAMPLES: list[Sample] = [
         hangs=True,
         timeout=6,
         exact=True,
+    ),
+    run(
+        PAGE,
+        "studio-preview",
+        "^mixtape run --http 8047 examples/studio_preview.py:StudioPreview",
+        hangs=True,
+        timeout=6,
+        elements=("mixtapesink",),
     ),
     prints(
         PAGE,

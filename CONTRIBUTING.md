@@ -171,7 +171,7 @@ the PNGs in the light theme. Its shots are `control-page`, `graph-edit`, `ended`
 after a change to the page, and commit the images:
 
 ```console
-$ uv run scripts/screenshots              # all fourteen, about a minute and a half
+$ uv run scripts/screenshots              # all fourteen, about a minute
 $ uv run scripts/screenshots ended        # or only the ones you name
 ```
 

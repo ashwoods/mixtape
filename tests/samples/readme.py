@@ -22,5 +22,13 @@ SAMPLES: list[Sample] = [
         exact=True,
         elements=RUST_TRACERS,  # perf's warning of a missing one is in the output
     ),
+    run(
+        PAGE,
+        "studio-preview",
+        "^mixtape run --http 8047 examples/studio_preview.py:StudioPreview",
+        hangs=True,
+        timeout=6,
+        elements=("mixtapesink",),
+    ),
     not_run(PAGE, "check", "^scripts/check", "runs this test suite"),
 ]

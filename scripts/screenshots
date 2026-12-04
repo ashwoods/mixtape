@@ -12,8 +12,8 @@ Needs Google Chrome or Chromium (set CHROME to its path when it is not found), t
 `assistant` extras, for perf-live GStreamer's `x264enc` and the `gst-plugins-rs` tracers, and for
 the shots of the Preview strip cargo, which builds mixtapesink with scripts/build-sink (see
 CONTRIBUTING.md). ImageMagick's `magick`, when it is found, shrinks each PNG to 256 colours. A
-shot of live video waits for the tiles to draw frames. No pipeline or
-browser is left running when the script ends, fails or is interrupted with Ctrl-C.
+shot of live video waits for the tiles to draw frames. No pipeline or browser is left running
+when the script ends, fails or is interrupted with Ctrl-C.
 """
 
 import asyncio
@@ -40,7 +40,7 @@ import websockets
 ROOT = Path(__file__).resolve().parent.parent
 IMAGES = ROOT / "docs" / "images"
 SCALE = 2  # device pixels per CSS pixel: crisp text on a retina screen
-BUDGET = 350_000  # bytes a PNG may weigh before the script warns
+BUDGET = 150_000  # bytes a PNG may weigh before the script warns
 
 
 class ShotError(Exception):
@@ -186,15 +186,21 @@ class Page:
             clip={"x": x, "y": y, "width": width, "height": height, "scale": 1},
         )
         path.write_bytes(base64.b64decode(shot["data"]))
-        if shutil.which("magick"):
-            # 256 colours with no dither keep text and frames sharp at a third of the bytes
-            subprocess.run(
-                ["magick", str(path), "-strip", "-colors", "256", "-dither", "None", str(path)],
-                check=True,
-            )
+        shrink(path)
         size = path.stat().st_size
         note = f"  (over the {BUDGET // 1000} KB budget)" if size > BUDGET else ""
         print(f"  {path.relative_to(ROOT)}: {size:,} bytes{note}", flush=True)
+
+
+def shrink(path: Path) -> None:
+    """Reduce the PNG to 256 colours with no dither, which keeps text and frames sharp at a third
+    of the bytes."""
+    if shutil.which("magick"):
+        subprocess.run(
+            ["magick", path, "-strip", "-colors", "256", "-dither", "None", path], check=True
+        )
+    else:
+        print("  ImageMagick's magick was not found: the PNG keeps all its colours", flush=True)
 
 
 @contextlib.asynccontextmanager
@@ -330,6 +336,17 @@ def command(url: str, name: str, **body: Any) -> Any:
 
 LIVE = "document.getElementById('conn').dataset.state === 'live'"
 NODES = "document.querySelectorAll('#graph .gn').length"
+NEGOTIATED = "!document.querySelector('#graph .gedge.pending')"
+
+
+def undo(prefix: str) -> str:
+    """The graph's Undo names a change that starts with `prefix`."""
+    return f"/^Undo {prefix}/.test(document.querySelector('[data-hist=undo]')?.title)"
+
+
+async def pause(page: Page, ms: int) -> None:
+    """Let the page draw what it just got."""
+    await page.eval(f"new Promise((r) => setTimeout(r, {ms}))")
 
 
 def state(name: str) -> str:
@@ -343,8 +360,6 @@ def tiles(n: int) -> str:
         f".filter((s) => s.state === 'live' && s.frames >= 30).length >= {n}"
     )
 
-
-NEGOTIATED = "!document.querySelector('#graph .gedge.pending')"
 
 # preview.md's pipelines: a tee to two sinks, one with sound, and the branch it gets
 SEVERAL = (
@@ -361,15 +376,11 @@ GREY = "queue ! videobalance saturation=0 ! mixtapesink name=grey"
 ASK = "The ticks are too loud, turn them down a bit"
 
 
-async def pause(page: Page, ms: int) -> None:
-    """Let the page draw what it just got."""
-    await page.eval(f"new Promise((r) => setTimeout(r, {ms}))")
-
-
 @dataclass
 class Shot:
     name: str
     run: Callable[[Path, Callable[[], Awaitable[Page]]], Awaitable[None]]
+    sink: bool = False  # needs mixtapesink
 
 
 async def control_page(path: Path, tab: Callable[[], Awaitable[Page]]) -> None:
@@ -377,10 +388,8 @@ async def control_page(path: Path, tab: Callable[[], Awaitable[Page]]) -> None:
         page = await tab()
         await page.open(url, 1200, 800)
         await page.wait_for(f"{LIVE} && {state('playing')} && {NODES} >= 8", "the Studio graph")
-        await page.wait_for(
-            "!document.querySelector('#graph .gedge.pending')", "the links to negotiate"
-        )
-        await page.eval("new Promise((r) => setTimeout(r, 500))")
+        await page.wait_for(NEGOTIATED, "the links to negotiate")
+        await pause(page, 500)
         await page.save(path, 0, 0, 1200, 800)
 
 
@@ -390,13 +399,8 @@ async def graph_edit(path: Path, tab: Callable[[], Awaitable[Page]]) -> None:
         await page.open(url, 1200, 900)
         await page.wait_for(f"{LIVE} && {state('playing')} && {NODES} >= 8", "the Studio graph")
         command(url, "insert", element="audioamplify name=amp amplification=2", after="vol")
-        await page.wait_for(
-            "/^Undo insert amp/.test(document.querySelector('[data-hist=undo]')?.title)",
-            "the history to name the insert",
-        )
-        await page.wait_for(
-            "!document.querySelector('#graph .gedge.pending')", "the links to negotiate"
-        )
+        await page.wait_for(undo("insert amp"), "the history to name the insert")
+        await page.wait_for(NEGOTIATED, "the links to negotiate")
         plus = (
             "document.querySelector('.gplus[data-desc=\"Insert an element between vol and amp\"]')"
         )
@@ -404,7 +408,7 @@ async def graph_edit(path: Path, tab: Callable[[], Awaitable[Page]]) -> None:
         click = '.dispatchEvent(new MouseEvent("click", {bubbles: true, cancelable: true}))'
         await page.eval(plus + click)
         await page.wait_for("document.querySelector('.gpop .chip')", "the insert form")
-        await page.eval("new Promise((r) => setTimeout(r, 400))")
+        await pause(page, 400)
         await page.shoot(path, [".graph-sec", ".gpop"], pad=4)  # the form hangs below
 
 
@@ -413,7 +417,7 @@ async def ended(path: Path, tab: Callable[[], Awaitable[Page]]) -> None:
         page = await tab()
         await page.open(url, 1200, 600)
         await page.wait_for(f"{state('ended')} && {NODES} >= 2", "the state to read ended", 30)
-        await page.eval("new Promise((r) => setTimeout(r, 400))")
+        await pause(page, 400)
         await page.shoot(path, ["#bar", ".graph-sec"], pad=0)
 
 
@@ -457,7 +461,7 @@ async def assistant(path: Path, tab: Callable[[], Awaitable[Page]]) -> None:
             "!document.getElementById('chat').hidden && document.querySelector('.chat-example')",
             "the assistant's suggestions",
         )
-        await page.eval("new Promise((r) => setTimeout(r, 500))")
+        await pause(page, 500)
         await page.save(path, 0, 0, 1280, 800)
 
 
@@ -554,20 +558,23 @@ async def preview_strip(path: Path, tab: Callable[[], Awaitable[Page]]) -> None:
         await page.shoot(path, ["#bar", ".graph-sec", ".pv-sec"], pad=0)
 
 
+async def branched(
+    path: Path, page: Page, url: str, element: str, selectors: list[str], pad: int
+) -> None:
+    """Once its two tiles draw, branch the tee `t` into `element` and shoot its third tile."""
+    await page.wait_for(f"{LIVE} && {state('playing')} && {tiles(2)}", "both tiles to draw frames")
+    command(url, "branch", tee="t", element=element)
+    await page.wait_for(undo("branch t"), "the history to name the branch")
+    await page.wait_for(f"{tiles(3)} && {NEGOTIATED}", "the third tile to draw frames")
+    await pause(page, 500)
+    await page.shoot(path, selectors, pad=pad)
+
+
 async def preview_branch(path: Path, tab: Callable[[], Awaitable[Page]]) -> None:
     async with mixtape(SEVERAL, sink=True) as url:
         page = await tab()
         await page.open(url, 1100, 1000)
-        await page.wait_for(f"{LIVE} && {state('playing')}", "the pipeline to play")
-        await page.wait_for(tiles(2), "both tiles to draw frames")
-        command(url, "branch", tee="t", element=EDGES)
-        await page.wait_for(
-            "/^Undo branch t/.test(document.querySelector('[data-hist=undo]')?.title)",
-            "the history to name the branch",
-        )
-        await page.wait_for(f"{tiles(3)} && {NEGOTIATED}", "the third tile to draw frames")
-        await pause(page, 500)
-        await page.shoot(path, ["#bar", ".graph-sec", ".pv-sec"], pad=0)
+        await branched(path, page, url, EDGES, ["#bar", ".graph-sec", ".pv-sec"], pad=0)
 
 
 async def preview_audio(path: Path, tab: Callable[[], Awaitable[Page]]) -> None:
@@ -588,16 +595,7 @@ async def live_branch(path: Path, tab: Callable[[], Awaitable[Page]]) -> None:
     async with mixtape("examples/studio_preview.py:StudioPreview", sink=True) as url:
         page = await tab()
         await page.open(url, 1280, 1000)
-        await page.wait_for(f"{LIVE} && {state('playing')} && {NODES} >= 8", "the Studio graph")
-        await page.wait_for(tiles(2), "both tiles to draw frames")
-        command(url, "branch", tee="t", element=GREY)
-        await page.wait_for(
-            "/^Undo branch t/.test(document.querySelector('[data-hist=undo]')?.title)",
-            "the history to name the branch",
-        )
-        await page.wait_for(f"{tiles(3)} && {NEGOTIATED}", "the grey tile to draw frames")
-        await pause(page, 500)
-        await page.shoot(path, [".graph-sec", ".pv-sec"], pad=4)
+        await branched(path, page, url, GREY, [".graph-sec", ".pv-sec"], pad=4)
 
 
 SHOTS = [
@@ -610,12 +608,11 @@ SHOTS = [
     Shot("commands-unavailable", commands_unavailable),
     Shot("notice-error", notice_error),
     Shot("assistant-answer", assistant_answer),
-    # with mixtapesink, which scripts/build-sink builds
-    Shot("studio-preview", studio_preview),
-    Shot("preview-strip", preview_strip),
-    Shot("preview-branch", preview_branch),
-    Shot("preview-audio", preview_audio),
-    Shot("live-branch", live_branch),
+    Shot("studio-preview", studio_preview, sink=True),
+    Shot("preview-strip", preview_strip, sink=True),
+    Shot("preview-branch", preview_branch, sink=True),
+    Shot("preview-audio", preview_audio, sink=True),
+    Shot("live-branch", live_branch, sink=True),
 ]
 
 
@@ -623,11 +620,13 @@ async def main(names: list[str]) -> None:
     known = {shot.name for shot in SHOTS}
     if unknown := [n for n in names if n not in known]:
         raise ShotError(f"No shot {', '.join(unknown)}; they are {', '.join(sorted(known))}")
+    shots = [shot for shot in SHOTS if not names or shot.name in names]
+    if any(shot.sink for shot in shots):
+        print("building mixtapesink ...", flush=True)
+        sink_plugin()  # before Chrome starts: a first build takes minutes
     IMAGES.mkdir(parents=True, exist_ok=True)
     async with chrome() as tab:
-        for shot in SHOTS:
-            if names and shot.name not in names:
-                continue
+        for shot in shots:
             print(f"{shot.name} ...", flush=True)
             await shot.run(IMAGES / f"{shot.name}.png", tab)
 

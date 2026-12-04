@@ -247,7 +247,7 @@ async def test_a_sink_added_while_playing_can_be_watched(Gst: Any, sink: None) -
 async def test_the_studio_preview_streams_both_sinks_with_the_studios_controls(
     Gst: Any, sink: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.syspath_prepend(str(Path(EXAMPLES)))
+    monkeypatch.syspath_prepend(str(EXAMPLES))
     studio = importlib.import_module("studio_preview").StudioPreview
     player = studio.from_description(studio.description)
     async with player, serve(player, "127.0.0.1", 0) as listening:

@@ -128,10 +128,16 @@ $ mixtape run --http 8047 --feature perf "videotestsrc is-live=true ! queue name
 Serving on http://127.0.0.1:8047
 ```
 
-Open that address for a control page. It is generated from the player's model: this is the
-page of `examples/studio_preview.py`, a `Player` subclass with a test card, a tone and two
-commands, and `mixtapesink` for its sinks. Under the graph, the Preview strip plays the picture
-and the sound live, here the `screen` and `thumb` tiles:
+Open that address for a control page. It is generated from the player's model, and with a
+`mixtapesink` in the pipeline it also plays it. This `StudioPreview`, from a checkout, is a
+`Player` subclass with a test card, a tone, two commands and `mixtapesink` for its sinks:
+
+```console
+$ mixtape run --http 8047 examples/studio_preview.py:StudioPreview
+```
+
+Under the graph, the Preview strip plays the picture and the sound live, here the `screen` and
+`thumb` tiles:
 
 ![The control page of the StudioPreview player: the graph of its pipeline, a tee feeding the mixtapesinks screen and thumb, and under it the Preview strip with a live tile of a test card for each, screen with an Unmute control for the tone](https://raw.githubusercontent.com/ashwoods/mixtape/main/docs/images/studio-preview.png)
 

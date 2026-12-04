@@ -11,7 +11,8 @@
 # With cargo on PATH, --lint also runs cargo fmt and clippy in sink/ (the Rust plugin
 # mixtapesink), --tests runs cargo test, and --tests and --docs build the plugin first
 # (scripts/build-sink) and put it on GST_PLUGIN_PATH for pytest. Without cargo the tests of
-# mixtapesink skip, or with MIXTAPE_REQUIRE_ALL=1 the run fails.
+# mixtapesink skip, or with MIXTAPE_REQUIRE_ALL=1 the run fails. With pytest's --collect-only,
+# nothing of cargo runs.
 #
 # PyGObject (`gi`) and GStreamer's Python overrides come from the system
 # (Homebrew on macOS, apt on Debian/Ubuntu), not from PyPI, so the venv is
@@ -35,6 +36,15 @@ if (( !lint && !tests && !docs )); then
   lint=1 tests=1 docs=1
 fi
 venv="${UV_PROJECT_ENVIRONMENT:-.venv}"
+# cargo, unless pytest only collects: a new worktree's setup runs `scripts/check --collect-only`
+# to make the venv, in a time that a cold build of sink/ (about three minutes) would overrun.
+cargo=cargo
+for arg in "$@"; do
+  [[ "$arg" = --collect-only || "$arg" = --co ]] && cargo=""
+done
+has_cargo() {
+  [[ -n "$cargo" ]] && command -v cargo >/dev/null
+}
 
 # The load per core: the tests that bound a time fail on a busy machine whatever the code does
 load() {
@@ -50,7 +60,7 @@ free="$(df -Pk . | awk 'NR == 2 {printf "%.0f", $4 / 1048576}')"
 echo "load $(load) per core, $free GB free"
 [[ "$venv" = /* ]] || venv="$PWD/$venv"
 
-if ! command -v cargo >/dev/null; then
+if [[ -n "$cargo" ]] && ! command -v cargo >/dev/null; then
   if [[ "${MIXTAPE_REQUIRE_ALL:-}" = 1 ]]; then
     echo "MIXTAPE_REQUIRE_ALL=1, but cargo is not on PATH: it builds and tests sink/." >&2
     exit 1
@@ -95,7 +105,7 @@ if (( lint )); then
   uv run --no-sync ruff check
   uv run --no-sync ruff format --check
   uv run --no-sync mypy
-  if command -v cargo >/dev/null; then
+  if has_cargo; then
     (cd sink && cargo fmt --check && cargo clippy --all-targets -- -D warnings)
   fi
 fi
@@ -109,7 +119,7 @@ elif (( docs && !tests )); then
 fi
 if (( tests || docs )); then
   status=0
-  if command -v cargo >/dev/null; then
+  if has_cargo; then
     # The Python tests and the doc samples find mixtapesink on GST_PLUGIN_PATH. The lander runs
     # --tests and --docs at once: cargo locks the target folder, so the second build waits.
     plugins="$(scripts/build-sink)"

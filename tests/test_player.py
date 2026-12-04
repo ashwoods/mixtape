@@ -473,7 +473,9 @@ async def test_play_until_eos_back_to_back():
 
 @pytest.mark.asyncio
 async def test_play_at_the_eos_plays_the_stream_again_and_ended_tells_it():
-    async with Player.from_description("videotestsrc num-buffers=10 ! fakesink") as player:
+    # sync=true: the stream plays again for a third of a second, not ending before the assert
+    description = "videotestsrc num-buffers=10 ! fakesink sync=true"
+    async with Player.from_description(description) as player:
         stream = player.events()
         assert player.get("ended") is False
         await bounded(player.play_until_eos())

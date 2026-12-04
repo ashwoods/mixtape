@@ -51,9 +51,9 @@ def _await_retry(pipeline: Gst.Pipeline, timeout: float) -> None:
 
 @dataclasses.dataclass(eq=False)
 class _StateWait:
-    """A wait for a state and the change it waits for. `published` says the bus's message for
-    the state was published while the change still ran, which only a recheck of the state once
-    the change is done can tell from a stale one."""
+    """A wait for a state and the change it waits for. `published` says the last state message
+    of the pipeline published while the change still ran was the state, which only a recheck
+    once the change is done can tell from a stale one."""
 
     state: Gst.State
     future: asyncio.Future[None]
@@ -290,6 +290,10 @@ class StateMachine:
         def change() -> _Changed:
             old, ret = self._host.state, self._host.pipeline.set_state(state)
             if ret == Gst.StateChangeReturn.FAILURE:
+                if state == Gst.State.NULL and self._host.state != Gst.State.NULL:
+                    # GstPipeline flushes it for NULL, even when it fails: open it again before
+                    # a change queued after this one runs, or its messages are lost
+                    self._host.bus.set_flushing(False)
                 _await_retry(self._host.pipeline, self._host.state_timeout)
             return old, ret
 
@@ -360,7 +364,7 @@ class StateMachine:
             old, ret = call.result()
             if ret == Gst.StateChangeReturn.FAILURE:
                 if state == Gst.State.NULL:
-                    logger.warning("%s", self._failed(state))  # and unflushes the bus
+                    logger.warning("%s", self._failed(state))
             elif loop is not None:
                 with contextlib.suppress(RuntimeError):  # the loop closed meanwhile
                     loop.call_soon_threadsafe(self._went_down, loop, call, state, old)
@@ -396,9 +400,6 @@ class StateMachine:
         GstBin retries the change (see `_await_retry`): GstBin undoes the change on every child,
         which resets what the failed one returns, and it posts no message (only a tracer hook,
         which Python cannot get, sees it)."""
-        if state == Gst.State.NULL and self._host.state != Gst.State.NULL:
-            # GstPipeline flushes it for NULL, even when it fails
-            self._host.bus.set_flushing(False)
         failure = Gst.StateChangeReturn.FAILURE
         elements = _retrying(self._host.pipeline.iterate_recurse)
         failed = [e for e in elements if e.get_state(0)[0] == failure]
@@ -528,13 +529,15 @@ class StateMachine:
             return
         old, new, pending = message.parse_state_changed()
         logger.debug("State changed from %s to %s", old.value_nick, new.value_nick)
-        if pending == Gst.State.VOID_PENDING and self._at(new):  # the message may be stale
-            for wait in self._state_waiters:
-                if wait.state == new and not wait.future.done():
-                    if wait.call.done():
-                        wait.future.set_result(None)
-                    else:  # it may be the state a change queued ahead left: `set_state` rechecks
-                        wait.published = True
+        reached = pending == Gst.State.VOID_PENDING and self._at(new)  # it may be stale
+        for wait in self._state_waiters:
+            if wait.future.done():
+                continue
+            if wait.call.done():
+                if reached and wait.state == new:
+                    wait.future.set_result(None)
+            else:  # it may be the state a change queued ahead left: `set_state` rechecks
+                wait.published = reached and wait.state == new  # a later message is news
         self._host._publish(events.StateChanged(old, new, pending))
         self._host._shape_changed()  # a missed signal shows by the next state at the latest
 

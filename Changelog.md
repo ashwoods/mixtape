@@ -153,6 +153,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   those only, the user's stay, and the user can also undo them one by one. A kept `perf.trial`
   is one change per property it set; a trial that is not kept, and `mixtape run --set`, are none.
 
+### Fixed
+- `play()` returns after the `StateChanged` to `playing` is published, so a WebSocket's reply to
+  `play` comes after it. On a busy machine, a pipeline that prerolled on its own thread before
+  the loop read its messages ended the wait first.
+- A play right after a stop that fails is not left waiting for its state forever: the bus
+  GStreamer flushes for the failed stop is reopened before the play runs.
+
 ## 0.9.0 (2026-12-03)
 
 ### Breaking

@@ -114,6 +114,37 @@ async def test_a_failed_stop_names_the_element_and_leaves_the_bus_working():
 
 
 @pytest.mark.asyncio
+async def test_a_play_right_after_a_failed_stop_gets_its_state(monkeypatch):
+    played = threading.Event()
+    failed = StateMachine._failed
+
+    def late(self, state):  # as on a busy loop: the play queued behind the stop ran first
+        if state == Gst.State.NULL:
+            played.wait(5)
+        return failed(self, state)
+
+    monkeypatch.setattr(StateMachine, "_failed", late)
+    async with Player.from_description("videotestsrc ! pyfaulty name=f mode=stop ! fakesink") as p:
+        await bounded(p.play())
+        set_state = p.pipeline.set_state
+
+        def playing(state: Gst.State) -> Gst.StateChangeReturn:
+            ret = set_state(state)
+            if state == Gst.State.PLAYING:
+                p.pipeline.get_state(5 * Gst.SECOND)
+                played.set()
+            return ret
+
+        p.pipeline.set_state = playing
+        stop, play = asyncio.create_task(p.stop()), asyncio.create_task(p.play())
+        with pytest.raises(PlayerSetStateError, match="Could not set the pipeline to null"):
+            await bounded(stop)  # f is not named: the play ran first, and reset what it returns
+        await bounded(play)  # its messages went to the bus the failed stop flushed
+        assert p.state == Gst.State.PLAYING
+        p.pipeline.get_by_name("f").props.mode = "none"
+
+
+@pytest.mark.asyncio
 async def test_a_failed_start_is_raised_and_stops_the_pipeline():
     async with Player.from_description("videotestsrc ! pyfaulty name=f mode=start ! fakesink") as p:
         stream = p.events()

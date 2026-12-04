@@ -15,7 +15,7 @@ Pattern = Literal["smpte", "ball", "snow"]
 
 class Studio(Player):
     description = (
-        "videotestsrc name=cam is-live=true pattern=ball ! timeoverlay name=clock ! tee name=t"
+        "videotestsrc name=cam is-live=true pattern=ball ! tee name=t"
         "  t. ! queue ! fakesink name=screen"
         "  t. ! queue ! videoscale ! video/x-raw,width=160,height=120 ! fakesink name=thumb"
         "  audiotestsrc name=tone is-live=true wave=ticks ! volume name=vol ! fakesink name=speaker"
@@ -32,10 +32,10 @@ class Studio(Player):
 
     @command
     async def mirror(self, on: bool = True) -> bool:
-        """Mirror the picture: put a videoflip in after the clock, or take it out."""
+        """Mirror the picture: put a videoflip in after the camera, or take it out."""
         mirrored = "flip" in self.graph().nodes
         if on and not mirrored:
-            await self.insert("videoflip name=flip method=horizontal-flip", after="clock")
+            await self.insert("videoflip name=flip method=horizontal-flip", after="cam")
         elif mirrored and not on:
             await self.remove("flip")
         return on
@@ -59,7 +59,7 @@ async def main() -> None:
     async with Studio.from_description() as studio:
         await studio.play()
         print("t is fed by", fed_by(studio, "t"))
-        # > t is fed by clock
+        # > t is fed by cam
 
         print(await studio.invoke("mirror"))
         # > True
@@ -72,9 +72,9 @@ async def main() -> None:
         print(await studio.undo())  # undoes the set of the pattern
         # > set pattern
         print(await studio.undo())  # takes the flip out
-        # > insert flip after clock
+        # > insert flip after cam
         print("t is fed by", fed_by(studio, "t"))
-        # > t is fed by clock
+        # > t is fed by cam
 
         await studio.pause()
         try:

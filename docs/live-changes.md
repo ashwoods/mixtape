@@ -140,7 +140,7 @@ a change made at once after a `branch` can be refused as paused. Wait for the st
 
 The five commands are methods of `Player`, so a command of your own can call them. This `Studio`
 plays a test card, which a tee sends to a screen and to a thumbnail, and a tone. Its `show`
-sets the pattern, and its `mirror` puts a `videoflip` in after the clock, or takes it out.
+sets the pattern, and its `mirror` puts a `videoflip` in after the camera, or takes it out.
 [Subclass Player](library.md#subclass-player) explains `prop` and `command`. The graph is the
 pipeline as it starts, with no flip:
 
@@ -149,27 +149,25 @@ pipeline as it starts, with no flip:
 flowchart LR
   %% studio
   p0n0["<b>cam</b><br>videotestsrc"]
-  p0n1["<b>clock</b><br>timeoverlay"]
-  p0n2["<b>t</b><br>tee"]
-  p0n3["queue"]
-  p0n4["<b>screen</b><br>fakesink"]
-  p0n5["queue"]
-  p0n6["videoscale"]
-  p0n7["<b>thumb</b><br>fakesink"]
-  p0n8["<b>tone</b><br>audiotestsrc"]
-  p0n9["<b>vol</b><br>volume"]
-  p0n10["<b>speaker</b><br>fakesink"]
-  p0n11["video/x-raw<br>width=160<br>height=120"]
+  p0n1["<b>t</b><br>tee"]
+  p0n2["queue"]
+  p0n3["<b>screen</b><br>fakesink"]
+  p0n4["queue"]
+  p0n5["videoscale"]
+  p0n6["<b>thumb</b><br>fakesink"]
+  p0n7["<b>tone</b><br>audiotestsrc"]
+  p0n8["<b>vol</b><br>volume"]
+  p0n9["<b>speaker</b><br>fakesink"]
+  p0n10["video/x-raw<br>width=160<br>height=120"]
   p0n0 --> p0n1
   p0n1 --> p0n2
+  p0n1 --> p0n4
   p0n2 --> p0n3
-  p0n2 --> p0n5
-  p0n3 --> p0n4
-  p0n5 --> p0n6
-  p0n6 --> p0n11
+  p0n4 --> p0n5
+  p0n5 --> p0n10
+  p0n7 --> p0n8
   p0n8 --> p0n9
-  p0n9 --> p0n10
-  p0n11 --> p0n7
+  p0n10 --> p0n6
 ```
 
 ```python
@@ -206,13 +204,13 @@ $ mixtape call 8047 mirror on:=false
 $ curl -s 127.0.0.1:8047/api/history | grep -o '"label":"[^"]*"'
 $ kill -INT $!; wait
   show(pattern: smpte|ball|snow = smpte)                  Show a test pattern.
-  mirror(on: boolean = true)                              Mirror the picture: put a videoflip in after the clock, or take it out.
+  mirror(on: boolean = true)                              Mirror the picture: put a videoflip in after the camera, or take it out.
 true
 "snow"
-"label":"insert flip after clock"
+"label":"insert flip after cam"
 "label":"set pattern"
 false
-"label":"insert flip after clock"
+"label":"insert flip after cam"
 "label":"set pattern"
 "label":"remove flip"
 ```

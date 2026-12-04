@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Build the wheels of mixtape and of mixtape-sink (mixtapesink, the Rust plugin in sink/) and try
+# them the way a user gets them: `mixtape[sink]` installed into a new venv, away from the
+# checkout, on the Python that has gi and GStreamer (MIXTAPE_PYTHON, python3 by default), and
+# `mixtape inspect mixtapesink` finds the element with no GST_PLUGIN_PATH. Needs cargo and the
+# GStreamer development files, as scripts/build-sink does.
+#
+#   scripts/sink-wheel-smoke
+set -euo pipefail
+cd "$(dirname "$0")/.."
+python="${MIXTAPE_PYTHON:-python3}"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+unset GST_PLUGIN_PATH
+
+version="$(uv version --short)"
+uv build --quiet --wheel --out-dir "$tmp/dist"
+uv build --quiet --wheel --out-dir "$tmp/dist" sink
+uv venv --quiet --system-site-packages --python "$python" "$tmp/venv"
+# The extra's pin finds the sink's wheel in dist/, as it will find it on PyPI
+uv pip install --quiet --python "$tmp/venv/bin/python" --find-links "$tmp/dist" \
+  "mixtape[sink]==$version"
+
+cd "$tmp"
+venv/bin/python - <<'EOF'
+from pathlib import Path
+
+import mixtape_sink
+
+folder = Path(mixtape_sink.plugin_dir())
+assert folder.is_relative_to(Path.cwd()), f"imported {folder}, not the installed wheel"
+assert (folder / "py.typed").is_file(), "no py.typed"
+assert any(folder.glob("libgstmixtape.*")), f"no plugin in {folder}"
+EOF
+venv/bin/mixtape inspect mixtapesink > /dev/null
+venv/bin/mixtape inspect "videotestsrc ! mixtapesink" > /dev/null
+echo "sink wheel ok"

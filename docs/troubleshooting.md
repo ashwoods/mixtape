@@ -54,6 +54,33 @@ is in another plugin: `gst-inspect-1.0 NAME`, run on a machine that has it, says
 `GST_PLUGIN_PATH`: [A WebRTC client](webrtc.md#install) has the commands, and the check that both
 elements are there.
 
+## no element "mixtapesink" { #no-element-mixtapesink }
+
+The pipeline has a `mixtapesink`, and this GStreamer cannot find its plugin. `mixtape run` prints
+it as the last words of an invalid pipeline and exits 2:
+`error: invalid pipeline 'videotestsrc ! mixtapesink': no element "mixtapesink"`.
+
+The element comes from the package `mixtape-sink`, which the `sink` extra installs, and mixtape
+finds it with no setting of yours. Install the extra in the venv that runs mixtape, and check
+that mixtape finds the element:
+
+```console
+$ uv pip install 'mixtape[sink]'
+```
+
+```console
+$ mixtape inspect mixtapesink > /dev/null && echo found
+found
+```
+
+Where there is no wheel for your platform, `pip` builds the package with cargo, and its error
+says what is missing. [Watch a pipeline in the browser](preview.md#install) has the platforms
+and their packages.
+
+`gst-launch-1.0` and `gst-inspect-1.0` are not mixtape and print the same error. For them, set
+`GST_PLUGIN_PATH` to the folder of the package, which
+`python3 -c 'import mixtape_sink; print(mixtape_sink.plugin_dir())'` prints.
+
 ## initialised before it could set GST_TRACERS { #gst-tracers }
 
 The message starts `The feature 'perf' needs the tracers …` (or `The feature 'leaks' needs the

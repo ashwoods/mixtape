@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Build mixtapesink, the GStreamer plugin in sink/, copy it into DIR and print DIR: the folder
+# to put on GST_PLUGIN_PATH. DIR defaults to sink/target/plugin (or $CARGO_TARGET_DIR/plugin).
+# Needs cargo (Rust 1.92 or newer), a C toolchain, pkg-config and the GStreamer development
+# files (Debian/Ubuntu: libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev; Homebrew's
+# gstreamer has them); this script installs nothing.
+#
+# Two builds at once (scripts/check --tests and --docs) are safe: cargo locks its target folder,
+# and the plugin is copied in with a rename.
+#
+#   scripts/build-sink [DIR]
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+lock=()
+[[ -f sink/Cargo.lock ]] && lock=(--locked)
+# Build progress goes to stderr: stdout is the folder
+cargo build --release --manifest-path sink/Cargo.toml ${lock[@]+"${lock[@]}"} >&2
+
+target="${CARGO_TARGET_DIR:-sink/target}"
+dest="${1:-$target/plugin}"
+mkdir -p "$dest"
+dest="$(cd "$dest" && pwd)"
+# One file per platform; the scan of a folder that also held cargo's deps/ would load it twice
+for lib in "$target"/release/libgstmixtape.{so,dylib}; do
+  [[ -f "$lib" ]] || continue
+  cp "$lib" "$dest/.${lib##*/}.$$"
+  mv -f "$dest/.${lib##*/}.$$" "$dest/${lib##*/}"
+done
+if ! compgen -G "$dest/libgstmixtape.*" >/dev/null; then
+  echo "build-sink: cargo built no libgstmixtape in $target/release" >&2
+  exit 1
+fi
+echo "$dest"

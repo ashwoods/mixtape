@@ -3,6 +3,8 @@
 import asyncio
 import concurrent.futures
 import contextlib
+import functools
+import importlib
 import inspect
 import logging
 import os
@@ -53,10 +55,17 @@ from .watch import Watcher
 logger = logging.getLogger(__name__)
 
 
+@functools.cache
 def ensure_init() -> None:
-    """Initialise GStreamer, once."""
+    """Initialise GStreamer, once, and load the plugin of `mixtape[sink]` when it is installed,
+    also when something else initialised GStreamer first."""
     if not Gst.is_initialized():
         Gst.init(None)
+    try:
+        sink = importlib.import_module("mixtape_sink")
+    except ImportError:
+        return
+    Gst.Registry.get().scan_path(sink.plugin_dir())
 
 
 def _invalid(what: str, exc: ValidationError) -> InvalidValueError:

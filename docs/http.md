@@ -119,6 +119,8 @@ Serving on http://127.0.0.1:8047
   `replace`, `branch`, `prune`, `undo` and `redo`), and the properties of the player: the
   aliases of your class (`gain`) and those of its features.
 - `/` filters the properties, and "Modified" shows those that differ from their default.
+- Under the graph, a Preview strip with a live tile for each `mixtapesink` of the pipeline:
+  see [Watch a pipeline in the browser](preview.md).
 
 The graph and the element sections follow the pipeline as it changes, a `decodebin`'s elements,
 new pads, links and caps, without a reload. With the `perf` feature (see
@@ -383,6 +385,43 @@ flowchart LR
 --8<-- "examples/http_shape.py:watch"
 ```
 
+## Streams: the WebSocket of a mixtapesink { #streams }
+
+`WS /api/streams/{element}` sends the video and audio that a [`mixtapesink`](preview.md) encodes,
+to a browser or a program. `{element}` is the key of the element, as in
+`/api/elements/{element}`, with `%2F` for a `/`. It is looked up when the client connects, so a
+sink that a [live change](live-changes.md) adds can be watched. Two options in the query:
+
+| Option | Values | What it does |
+|---|---|---|
+| `video` | `h264` (the default), `jpeg`, `none` | what to watch; `jpeg` needs no H.264 encoder |
+| `audio` | `1` (the default), `0` | whether to hear it |
+
+The server sends one binary message for each message of the element's protocol, and reads
+nothing from the client. Byte 0 is the kind:
+
+- `0`, a config: JSON, sent first and again when the stream changes, such as
+  `{"protocol":1,"video":{"codec":"jpeg","width":320,"height":240},"audio":null}`. `video` or
+  `audio` is `null` when the client gets none. A codec is a WebCodecs string, such as
+  `avc1.4d000d` or `opus` (always at 48 kHz), or `jpeg`.
+- `1`, video, and `2`, audio: byte 1 is the flags (bit 0: the payload decodes on its own, as a
+  key frame of H.264 does, and every JPEG and Opus packet), then the running time in µs as an
+  i64 and the duration in µs as a u32, both big-endian, then the payload: an H.264 access unit
+  in Annex B, with its SPS and PPS on key frames, a JPEG, or an Opus packet. The first video
+  message is a key frame.
+
+The server closes the socket with a reason, and a code that says whose side it is:
+
+| Code | When |
+|---|---|
+| 1008 | an element that is unknown or is no `mixtapesink`, a bad option, or a viewer that the element refused, as when there is no H.264 encoder (its warning says why) |
+| 1001 | the element ends the stream: it went to NULL, or its pad was released |
+| 1013 | the client took more than 10 s to read one message |
+
+The `Host` and `Origin` of the handshake are checked as for `/api/events` (see
+[Security](#security)). [Watch a pipeline in the browser](preview.md#read-the-stream) has a
+program that reads a stream.
+
 ## Security { #security }
 
 There is no authentication. The server binds to `127.0.0.1` by default, and binding it to
@@ -407,8 +446,8 @@ a player on your machine, by a cross-origin request or by DNS rebinding:
   machine's own name and the names you list with [`--allow-host`](#allow-host), so that a name
   that was rebound to your address does not pass. Bound to a loopback address, the `Host` must
   be a loopback one as well, or a name you listed with `--allow-host`.
-- The WebSocket is checked the same way, and a connection that is refused gets a 403 at the
-  handshake: it never opens.
+- The WebSockets, `/api/events` and [`/api/streams/{element}`](#streams), are checked the same
+  way, and a connection that is refused gets a 403 at the handshake: it never opens.
 
 ```console
 $ mixtape run --http 8047 "videotestsrc is-live=true ! fakesink" 2>/dev/null &

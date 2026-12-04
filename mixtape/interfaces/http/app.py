@@ -22,6 +22,7 @@ from ..encoding import jsonable
 from ..values import read_values, set_values
 from .errors import INTERNAL_ERROR, describe_error, error_responses
 from .security import allowed_host_names, check_headers, is_loopback
+from .streams import serve_stream
 from .ws import serve_events
 
 if TYPE_CHECKING:  # the assistant extra's, imported only when there is one
@@ -31,12 +32,14 @@ STATIC = {
     "mixtape.css": ("web/mixtape.css", "text/css"),
     "graph.js": ("web/graph.js", "text/javascript"),
     "perf.js": ("web/perf.js", "text/javascript"),
+    "preview.js": ("web/preview.js", "text/javascript"),
     "assistant.js": ("web/assistant.js", "text/javascript"),
     "uPlot.iife.min.js": ("web/vendor/uplot/uPlot.iife.min.js", "text/javascript"),
     "uPlot.min.css": ("web/vendor/uplot/uPlot.min.css", "text/css"),
 }
 """The files the page loads besides itself, by name: where they are in the package, and their
-type. The perf report inlines the same files. `metrics.js` is the exception: it is generated,
+type. The perf report inlines the same files, but for `assistant.js` and `preview.js`, which need
+a running player. `metrics.js` is the exception: it is generated,
 from the metrics `perf` measures."""
 
 NO_FRAMING = {"X-Frame-Options": "DENY", "Content-Security-Policy": "frame-ancestors 'none'"}
@@ -244,6 +247,11 @@ def create_app(
     @app.websocket("/api/events")
     async def events(websocket: WebSocket) -> None:
         await serve_events(websocket, player, loopback=loopback, allowed_hosts=allowed)
+
+    # `:path`: an element's key can have a slash. Not in the schema, as the other WebSockets
+    @app.websocket("/api/streams/{el:path}")
+    async def streams(websocket: WebSocket, el: str) -> None:
+        await serve_stream(websocket, player, el, loopback=loopback, allowed_hosts=allowed)
 
     @app.get("/api/assistant", include_in_schema=False)
     async def assistant_info() -> JSONResponse:

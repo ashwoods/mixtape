@@ -2,7 +2,8 @@ name: Release
 
 # Publishing a GitHub release runs CI on its tag, then builds the wheel and sdist, attests their
 # provenance (`gh attestation verify <file> --repo ashwoods/mixtape`), attaches them and
-# uploads them to PyPI.
+# uploads them to PyPI. The same for mixtape-sink, whose wheels (one per platform) and sdist
+# upload after mixtape's.
 on:
   release:
     types: [published]
@@ -31,8 +32,13 @@ jobs:
           version: "0.13.7"
           enable-cache: false
 
+      # The sink's version and the extra's pin too: mixtape on PyPI must never name a sink that
+      # this release cannot publish.
       - name: Check the tag is the version
-        run: test "$(uv version --short)" = "$GITHUB_REF_NAME"
+        run: |
+          test "$(uv version --short)" = "$GITHUB_REF_NAME"
+          test "$(uv version --project sink --short)" = "$GITHUB_REF_NAME"
+          grep -qF "\"mixtape-sink==$GITHUB_REF_NAME\"" pyproject.toml
 
       # No GStreamer needed: hatchling only packs the files.
       - name: Build
@@ -67,5 +73,131 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  # mixtape-sink (sink/), the Rust plugin of `mixtape[sink]`: a wheel for each platform and an
+  # sdist. They build in parallel with `dist` once CI has passed, and are uploaded after mixtape.
+  sink-build:
+    name: ${{ matrix.name }}
+    needs: ci
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: macOS arm64, runner: macos-15, artifact: macos-arm64}
+          - {name: Linux x86_64, runner: ubuntu-24.04, artifact: linux-x86_64}
+          - {name: Linux aarch64, runner: ubuntu-24.04-arm, artifact: linux-aarch64}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          version: "0.13.7"
+          enable-cache: false
+
+      # Both are bumped with mixtape's version: the sink's own, and the extra's pin.
+      - name: Check the sink's version is the tag
+        run: |
+          test "$(uv version --project sink --short)" = "$GITHUB_REF_NAME"
+          grep -qF "\"mixtape-sink==$GITHUB_REF_NAME\"" pyproject.toml
+
+      - name: Install the GStreamer development files
+        run: |
+          if [[ "$RUNNER_OS" = macOS ]]; then
+            brew install gstreamer pkgconf
+          else
+            # patchelf is for auditwheel
+            scripts/apt-install libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev patchelf
+          fi
+          rustup toolchain install stable --profile minimal
+
+      - name: Build the wheel
+        run: uv build --wheel --out-dir wheelhouse sink
+
+      # The wheel's plugin links the system's GStreamer and GLib, which the user installs:
+      # they stay out of the wheel. Ubuntu 24.04 has glibc 2.39, so the wheel is manylinux_2_39.
+      - name: Repair the wheel
+        if: runner.os == 'Linux'
+        run: |
+          uvx --from auditwheel==6.8.2 auditwheel repair \
+            --plat "manylinux_2_39_$(uname -m)" --only-plat \
+            --exclude 'libgstreamer*' --exclude 'libgstbase*' --exclude 'libgstvideo*' \
+            --exclude 'libgstaudio*' --exclude 'libgstapp*' --exclude 'libglib*' \
+            --exclude 'libgobject*' --exclude 'libgio*' --exclude 'libgmodule*' \
+            --wheel-dir dist wheelhouse/*.whl
+
+      # macOS: the wheel as built, which links Homebrew's GStreamer
+      - name: Keep the wheel
+        if: runner.os == 'macOS'
+        run: mkdir dist && cp wheelhouse/*.whl dist/
+
+      - name: Check the wheel
+        run: |
+          unzip -l dist/*.whl
+          # a library auditwheel grafted in is one the user's GStreamer should provide
+          if unzip -l dist/*.whl | grep -F '.libs/'; then exit 1; fi
+
+      - name: Build the sdist
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        run: uv build --sdist --out-dir dist sink
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sink-build-${{ matrix.artifact }}
+          path: dist/
+
+  sink-dist:
+    needs: sink-build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write  # attach the files to the release
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: sink-build-*
+          path: dist/
+          merge-multiple: true
+
+      - run: ls -l dist/
+
+      - uses: actions/attest@v4
+        with:
+          subject-path: dist/*
+
+      - name: Attach to the release
+        run: gh release upload "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sink-dist
+          path: dist/
+
+  # After mixtape's `pypi`, in a job of its own: mixtape publishes whether or not this fails.
+  # pypi.org's mixtape-sink project trusts this repository's release.yml in the `pypi`
+  # environment too.
+  sink-pypi:
+    needs: [pypi, sink-dist]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/project/mixtape-sink/${{ github.ref_name }}/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: sink-dist
           path: dist/
       - uses: pypa/gh-action-pypi-publish@release/v1

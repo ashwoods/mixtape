@@ -29,6 +29,16 @@ $ export GST_PLUGIN_PATH=~/.cache/gst-rs-plugins
 [A WebRTC client](docs/webrtc.md#install) has the same steps and a check that the elements are
 found.
 
+Rust is optional, and only for `sink/`: `mixtapesink`, a GStreamer plugin that is the separate
+package `mixtape-sink`, installed with `pip install "mixtape[sink]"`. It needs cargo (Rust 1.92
+or newer with rustfmt and clippy), a C toolchain, pkg-config and the GStreamer development
+files (`libgstreamer1.0-dev` and `libgstreamer-plugins-base1.0-dev` on Debian/Ubuntu; Homebrew's
+`gstreamer` has them). With cargo on `PATH`, `scripts/check` lints and tests the crate too, and
+builds the plugin for the Python tests. Without it, it says so, and the tests that need
+`mixtapesink` skip. `scripts/build-sink` builds just the plugin and prints its folder, for
+`GST_PLUGIN_PATH`. The dev dependencies do not include `mixtape-sink`, so you can work on
+mixtape without Rust.
+
 ## Run the checks
 
 `scripts/check` runs every check: ruff lint, ruff format, mypy, pytest, and the documentation's
@@ -50,6 +60,15 @@ $ scripts/check --lint --docs
 The remaining arguments go to pytest: `scripts/check -k eos`, or `scripts/check --tests -k eos`.
 A `-k` with a path, `-k tests/test_eos.py` or `-k tests/test_eos.py::test_name`, runs that
 path, as a test runner's filter means it.
+
+With cargo on `PATH`, `--lint` also runs `cargo fmt --check` and `cargo clippy --all-targets -- -D
+warnings` in `sink/`, and `--tests` runs `cargo test`. `--tests` and `--docs` first build the
+plugin with `scripts/build-sink` and put its folder first on `GST_PLUGIN_PATH`, so the tests and
+the documentation's commands find `mixtapesink`; run together, they share one cargo build, as
+cargo locks its target folder. With `MIXTAPE_REQUIRE_ALL=1`, no cargo is an error.
+`scripts/sink-wheel-smoke` builds both wheels, installs `mixtape[sink]` into a new venv and
+checks that `mixtape inspect mixtapesink` finds the element with no `GST_PLUGIN_PATH`, as CI
+does.
 
 pytest runs on up to 4 xdist workers. For one worker, for example with `--pdb` or `-s`, pass
 `-n 0`: `scripts/check --tests -n 0 -s -k eos`. The samples in `perf.md` and
@@ -115,8 +134,9 @@ rebuild left dangling. It warns when the disk has less than 10 GB free. The imag
 dependencies in a layer of its own, rebuilt only when `uv.lock` changes, and runs the checks as
 your user, so what they write into the checkout is yours.
 
-The image has only Ubuntu's own GStreamer packages, without the Rust plugins, so the tests that
-need them skip there. CI's `rs` job, which builds them, and its macOS job run everything.
+The image has only Ubuntu's own GStreamer packages, without the Rust plugins and without cargo,
+so the tests that need them, and the sink's, skip there. CI's `rs` job, which builds them, and
+its macOS job run everything.
 
 ## gst-c-crash
 
@@ -138,7 +158,8 @@ Every command and program in `docs/` and the README runs in the test suite: see
 
 A sample that needs a tool or a GStreamer element the machine lacks skips. With
 `MIXTAPE_REQUIRE_ALL=1` it fails instead; CI sets it in the jobs that install everything (`rs`
-and macOS), so they cannot pass by skipping. A sample for another platform still skips.
+and macOS, with Rust for the sink), so they cannot pass by skipping. A sample for another
+platform still skips.
 
 ### Screenshots
 
@@ -168,10 +189,11 @@ and a skill for following CI. You don't need it to contribute.
 For the maintainer. Release only when you decide to. The steps, as 0.7.0 and 0.8.0 went:
 
 1. Set `version` in `pyproject.toml` from the dev version (`0.8.1.dev0`) to the release version,
-   for example `0.9.0`, and run `uv lock`, which sets it in `uv.lock` too. `release.yml` fails
-   unless the tag is that version. When `examples/heartbeat_plugin` uses an API that is new in
-   the release (0.9.0: `Feature.spawn`), raise its `mixtape` dependency in its `pyproject.toml`
-   to the release, `mixtape>=0.9`.
+   for example `0.9.0`. Set the same version in `sink/pyproject.toml` and in the pin of the
+   `sink` extra (`mixtape-sink==0.9.0`), then run `uv lock`, which sets them in `uv.lock` too.
+   `release.yml` fails unless the tag is that version, and the sink's and the pin too. When
+   `examples/heartbeat_plugin` uses an API that is new in the release (0.9.0: `Feature.spawn`),
+   raise its `mixtape` dependency in its `pyproject.toml` to the release, `mixtape>=0.9`.
 2. In `Changelog.md`, replace the heading `## X.Y.Z (unreleased)` with the release and its date,
    as in `## 0.8.0 (2026-11-17)`.
 3. Land both on `main`, push, and wait for CI to pass on that commit. `scripts/ci-status`
@@ -205,6 +227,18 @@ For the maintainer. Release only when you decide to. The steps, as 0.7.0 and 0.8
    - `pypi` uploads them to PyPI by trusted publishing, in the GitHub environment `pypi`. On
      pypi.org the project's publisher is owner `ashwoods`, repository `mixtape`, workflow
      `release.yml`, environment `pypi`. No token is stored.
+
+   `mixtape-sink` has three more jobs. The first needs `ci` too, so it runs beside `dist`:
+   - `sink-build` checks that `sink/pyproject.toml` and the extra's pin are the tag, and builds
+     the wheels: macOS arm64 (`macos-15`), Linux x86_64 and Linux aarch64 (Ubuntu 24.04, run
+     through `auditwheel repair` to `manylinux_2_39`, without GStreamer's and GLib's libraries,
+     which the user installs), and the sdist.
+   - `sink-dist` attests the files and attaches them to the release.
+   - `sink-pypi` uploads them to PyPI after `pypi`, in a job of its own: mixtape is published
+     whether or not the sink's upload works. Once only, before the first release with the
+     sink, add a pending publisher for `mixtape-sink` on pypi.org (Your account, Publishing):
+     the same as mixtape's, owner `ashwoods`, repository `mixtape`, workflow `release.yml`,
+     environment `pypi`.
 7. When `release.yml` has succeeded, `docs.yml` deploys the site, https://shashi.to/mixtape/,
    from the released commit (a `workflow_run` of Release), so the site never names a version
    PyPI does not have. To deploy by hand, run the docs workflow from the Actions tab
@@ -212,11 +246,11 @@ For the maintainer. Release only when you decide to. The steps, as 0.7.0 and 0.8
 8. Check the release:
    - `gh attestation verify <file> --repo ashwoods/mixtape` on a wheel or sdist downloaded from
      the GitHub release;
-   - pypi.org/project/mixtape lists the version;
+   - pypi.org/project/mixtape and pypi.org/project/mixtape-sink list the version;
    - the site's Changelog page has the release's heading (the Overview's version is a PyPI
      badge, which shows it whether or not the site was deployed).
-9. Back on `main`, set `version` to the next dev version (for example `0.9.1.dev0`, then
-   `uv lock`) and add a `## 0.9.1 (unreleased)` section at the top of `Changelog.md`, as
-   `0.8.1.dev0` followed `0.8.0`.
+9. Back on `main`, set `version` to the next dev version (for example `0.9.1.dev0`, also in
+   `sink/pyproject.toml` and the extra's pin, then `uv lock`) and add a `## 0.9.1 (unreleased)`
+   section at the top of `Changelog.md`, as `0.8.1.dev0` followed `0.8.0`.
 
 [uv]: https://docs.astral.sh/uv/

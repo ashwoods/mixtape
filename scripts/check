@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run every check: ruff lint, ruff format, mypy and pytest.
+# Run every check: ruff lint, ruff format, mypy and pytest, and cargo's for sink/.
 #
 #   scripts/check [--lint] [--tests] [--docs] [PYTEST_ARGS...]
 #
@@ -9,6 +9,12 @@
 # first, and a hint when tests fail while the load is over 2 per core (its own 4 workers count).
 # `-k PATH`, a value with a `/` or a `.py` file (with `::test` or not), runs that path instead of
 # selecting by name: a test runner's filter comes as `-k`, and a path there would select nothing.
+#
+# With cargo on PATH, --lint also runs cargo fmt and clippy in sink/ (the Rust plugin
+# mixtapesink), --tests runs cargo test, and --tests and --docs build the plugin first
+# (scripts/build-sink) and put it on GST_PLUGIN_PATH for pytest. Without cargo the tests of
+# mixtapesink skip, or with MIXTAPE_REQUIRE_ALL=1 the run fails. With pytest's --collect-only,
+# nothing of cargo runs.
 #
 # PyGObject (`gi`) and GStreamer's Python overrides come from the system
 # (Homebrew on macOS, apt on Debian/Ubuntu), not from PyPI, so the venv is
@@ -41,6 +47,15 @@ while [[ $# -gt 0 ]]; do
 done
 set -- ${args[@]+"${args[@]}"}
 venv="${UV_PROJECT_ENVIRONMENT:-.venv}"
+# cargo, unless pytest only collects: a new worktree's setup runs `scripts/check --collect-only`
+# to make the venv, in a time that a cold build of sink/ (about three minutes) would overrun.
+cargo=cargo
+for arg in "$@"; do
+  [[ "$arg" = --collect-only || "$arg" = --co ]] && cargo=""
+done
+has_cargo() {
+  [[ -n "$cargo" ]] && command -v cargo >/dev/null
+}
 
 # The load per core: the tests that bound a time fail on a busy machine whatever the code does
 load() {
@@ -55,6 +70,14 @@ load() {
 free="$(df -Pk . | awk 'NR == 2 {printf "%.0f", $4 / 1048576}')"
 echo "load $(load) per core, $free GB free"
 [[ "$venv" = /* ]] || venv="$PWD/$venv"
+
+if [[ -n "$cargo" ]] && ! command -v cargo >/dev/null; then
+  if [[ "${MIXTAPE_REQUIRE_ALL:-}" = 1 ]]; then
+    echo "MIXTAPE_REQUIRE_ALL=1, but cargo is not on PATH: it builds and tests sink/." >&2
+    exit 1
+  fi
+  echo "No cargo: sink/ is not checked and the tests that need mixtapesink skip." >&2
+fi
 
 has_gst() {
   "$1" -c 'import gi; gi.require_version("Gst", "1.0"); from gi.repository import Gst' 2>/dev/null
@@ -93,6 +116,9 @@ if (( lint )); then
   uv run --no-sync ruff check
   uv run --no-sync ruff format --check
   uv run --no-sync mypy
+  if has_cargo; then
+    (cd sink && cargo fmt --check && cargo clippy --all-targets -- -D warnings)
+  fi
 fi
 
 docs_tests=(tests/test_doc_samples.py tests/test_docs.py)
@@ -103,12 +129,22 @@ elif (( docs && !tests )); then
   selection=("${docs_tests[@]}")
 fi
 if (( tests || docs )); then
-  # loadgroup: the tests of one xdist_group (the x264 encodes) run one after another
   status=0
+  if has_cargo; then
+    # The Python tests and the doc samples find mixtapesink on GST_PLUGIN_PATH. The lander runs
+    # --tests and --docs at once: cargo locks the target folder, so the second build waits.
+    plugins="$(scripts/build-sink)"
+    export GST_PLUGIN_PATH="$plugins${GST_PLUGIN_PATH:+:$GST_PLUGIN_PATH}"
+    if (( tests )); then
+      (cd sink && cargo test) || status=$?
+    fi
+  fi
+  # loadgroup: the tests of one xdist_group (the x264 encodes) run one after another
+  pytest_status=0
   uv run --no-sync pytest -n auto --maxprocesses 4 --dist loadgroup ${selection[@]+"${selection[@]}"} "$@" \
-    || status=$?
-  if (( status == 1 )) && awk -v load="$(load)" 'BEGIN {exit !(load > 2)}'; then
+    || pytest_status=$?
+  if (( pytest_status == 1 )) && awk -v load="$(load)" 'BEGIN {exit !(load > 2)}'; then
     echo "The load is $(load) per core: a test that bounds a time or a timeout may have failed because of it; run the failures again once the machine is quieter." >&2
   fi
-  exit "$status"
+  exit $(( pytest_status ? pytest_status : status ))
 fi

@@ -553,6 +553,45 @@ $ kill -INT $!; wait
 "hihihi"
 ```
 
+An element that has no name of your own is not in the model, as
+[Only named elements are exposed](concepts.md#only-named-elements-are-exposed) says. The
+`expose` command puts it in while the server plays, and then its properties are there to get
+and set. GStreamer named the source `audiotestsrc0`, and `get` refuses it until `expose` runs:
+
+```console
+$ rm -f /tmp/ready
+$ mixtape run --http 8047 --json "audiotestsrc is-live=true ! volume name=vol ! fakesink" > /tmp/ready 2>/dev/null &
+$ until [ -s /tmp/ready ] || ! kill -0 $!; do sleep 0.2; done
+$ mixtape get 8047 audiotestsrc0.freq; echo "exit status $?"
+$ mixtape call 8047 expose element=audiotestsrc0
+$ mixtape get 8047 audiotestsrc0.freq
+$ mixtape set 8047 audiotestsrc0.freq=880
+$ mixtape get 8047 audiotestsrc0.freq
+$ kill -INT $!; wait
+error: unknown property 'audiotestsrc0.freq': mixtape get URL lists them
+exit status 2
+440.0
+880.0
+```
+
+The built-in `eos` ends the stream the way a file's end does: `ended` is `true` and the
+pipeline is still playing. `play` then starts it again from the start, and `ended` is `false`:
+
+```console
+$ rm -f /tmp/ready
+$ mixtape run --http 8047 --json "audiotestsrc is-live=true ! volume name=vol ! fakesink" > /tmp/ready 2>/dev/null &
+$ until [ -s /tmp/ready ] || ! kill -0 $!; do sleep 0.2; done
+$ mixtape call 8047 eos
+$ mixtape get 8047 ended state
+$ mixtape call 8047 play
+$ mixtape get 8047 ended state
+$ kill -INT $!; wait
+ended = true
+state = playing
+ended = false
+state = playing
+```
+
 `watch` prints until the server closes the connection, then exits 0. Here it runs in the
 background until it has the graph, then the server stops, with the EOS of a Ctrl-C; this keeps
 the lines of the first messages and of that EOS:

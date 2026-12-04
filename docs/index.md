@@ -137,9 +137,10 @@ Serving on http://127.0.0.1:8047
 ```
 
 Open that address for a control page, generated from the pipeline, its properties and its
-commands ([HTTP API](http.md#the-control-page)):
+commands ([HTTP API](http.md#the-control-page)). This is the page of `examples/studio.py`, a
+player of your own with a test card, a tone and two commands:
 
-![The control page of a player with a volume element and a shout command](images/control-page.png)
+![The control page of the Studio player: the graph of its pipeline, the sections of its elements, its commands show and mirror and its properties gain and pattern](images/control-page.png)
 
 The same pipeline in Python: a `Player` drives it from an asyncio loop, and every message on
 its bus is also an event:

@@ -2,6 +2,7 @@
 pipeline while it plays.
 
 mixtape run --http 8047 examples/studio.py:Studio
+python3 examples/studio.py
 """
 
 # --8<-- [start:player]
@@ -41,3 +42,48 @@ class Studio(Player):
 
 
 # --8<-- [end:player]
+
+
+# --8<-- [start:main]
+import asyncio
+
+from mixtape.exceptions import CommandError
+
+
+def fed_by(player: Player, name: str) -> str:
+    """The element that pushes into `name`."""
+    return next(link.source for link in player.graph().links if link.sink == name)
+
+
+async def main() -> None:
+    async with Studio.from_description() as studio:
+        await studio.play()
+        print("t is fed by", fed_by(studio, "t"))
+        # > t is fed by clock
+
+        print(await studio.invoke("mirror"))
+        # > True
+        print("t is fed by", fed_by(studio, "t"))
+        # > t is fed by flip
+
+        print(await studio.invoke("show", pattern="snow"), studio.pattern)
+        # > snow snow
+
+        print(await studio.undo())  # undoes the set of the pattern
+        # > set pattern
+        print(await studio.undo())  # takes the flip out
+        # > insert flip after clock
+        print("t is fed by", fed_by(studio, "t"))
+        # > t is fed by clock
+
+        await studio.pause()
+        try:
+            await studio.invoke("mirror")
+        except CommandError as exc:
+            print(exc)
+            # > Change the pipeline while it plays or is stopped, not while it is paused
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
+# --8<-- [end:main]

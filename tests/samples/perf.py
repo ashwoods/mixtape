@@ -7,7 +7,7 @@ run, so they are timing() bounds and the samples that run x264 are flaky (tests/
 
 import re
 
-from tests.doc_samples import RUST_TRACERS, Sample, not_run, run
+from tests.doc_samples import RUST_TRACERS, Sample, not_run, prints, run
 from tests.flaky import timing
 
 PAGE = "perf.md"
@@ -154,6 +154,7 @@ SAMPLES: list[Sample] = [
         # the counts depend on the machine's load: the page shows one run of them
         expect=("changes ", " regressions, ", " improvements\ndrift ", "\n0\n15000"),
     ),
+    prints(PAGE, "trial-python", "examples/perf_trial.py", elements=RUST_TRACERS, timeout=120),
     run(
         PAGE,
         "trial-refused",

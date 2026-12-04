@@ -22,6 +22,10 @@ SAMPLES: list[Sample] = [
         links=(("0.filesink", "1.filesrc", "tone.wav"), ("1.dec", "1.fakesink", "once decoded")),
     ),
     graph("library.md", "lifecycle", "videotestsrc is-live=true ! fakesink"),
+    graph("http.md", "studio", literal("studio.py", "description")),
+    graph("perf.md", "trial", literal("perf_trial.py", "DESCRIPTION")),
+    graph("library.md", "ended", literal("lib_ended.py", "DESCRIPTION")),
+    graph("library.md", "expose", literal("lib_expose.py", "DESCRIPTION")),
     graph("library.md", "dynamic", "videotestsrc name=src num-buffers=30 ! fakesink name=sink"),
     graph("library.md", "errors", literal("lib_errors.py", "description")),
     graph("library.md", "events", literal("lib_events.py", "description")),
@@ -37,6 +41,14 @@ SAMPLES: list[Sample] = [
         literal("live_edit.py", "DESCRIPTION").replace(
             "! fakesink", "! audioamplify name=amp ! fakesink"
         ),
+    ),
+    graph("live-changes.md", "studio", literal("studio.py", "description")),
+    # with the branch that `mixtape call 8047 branch` adds
+    graph(
+        "live-changes.md",
+        "cli-branch",
+        "audiotestsrc is-live=true ! tee name=t ! queue name=q ! fakesink name=sink"
+        " t. ! queue name=rq ! fakesink name=tap",
     ),
     # with the branch that live_tee adds while it plays
     graph(

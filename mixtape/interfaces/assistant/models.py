@@ -72,7 +72,7 @@ def model_name(name: str, key: str | None) -> str:
     if known is not None and not _same_provider(provider, known):
         hint = f"use --assistant {known} or auto, or set a key for {provider}"
         if provider.startswith("gateway/"):
-            hint = f"the gateway takes a key of its own: set it, or use --assistant {known}"
+            hint = f"set {KEY_VARIABLE} to the gateway's key, or use --assistant {known}"
         raise AssistantKeyError(
             f"{KEY_VARIABLE} is {NAMES[known]} key, not one for {provider}", hint
         )

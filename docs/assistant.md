@@ -215,11 +215,12 @@ exit status 2
 The key is `MIXTAPE_ASSISTANT_KEY`, the key of any provider, or else the variable that the
 provider's own tools read: `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`. When both are set,
 `MIXTAPE_ASSISTANT_KEY` wins. The same name works for every provider, so a script or a service
-file does not change with the model. This run has a key of Anthropic's and one of OpenAI's, one
-after the other (the keys here are made up: nothing is sent until you chat):
+file does not change with the model. In the first run, `auto` takes Anthropic, the provider of
+`MIXTAPE_ASSISTANT_KEY`, not OpenAI, whose variable is set too; the second has a key of
+OpenAI's (the keys here are made up: nothing is sent until you chat):
 
 ```console
-$ MIXTAPE_ASSISTANT_KEY=sk-ant-api03-not-a-real-key mixtape run --http 8047 --assistant anthropic --timeout 2 "videotestsrc is-live=true ! fakesink"; echo "exit status $?"
+$ OPENAI_API_KEY=sk-proj-another-key MIXTAPE_ASSISTANT_KEY=sk-ant-api03-not-a-real-key mixtape run --http 8047 --assistant auto --timeout 2 "videotestsrc is-live=true ! fakesink"; echo "exit status $?"
 $ MIXTAPE_ASSISTANT_KEY=sk-proj-not-a-real-key mixtape run --http 8047 --assistant openai --timeout 2 "videotestsrc is-live=true ! fakesink"; echo "exit status $?"
 Serving on http://127.0.0.1:8047
 Assistant: anthropic:claude-sonnet-5-5
@@ -291,8 +292,9 @@ exit status 2
 ### A model that its provider retired { #deprecated }
 
 When pydanticAI marks a model as deprecated by its provider, `mixtape run` warns at the start,
-with the retirement date and the replacement that the provider's notice names, and runs the
-model anyway. With `--json`, the warning has the code `model_deprecated`. This model was
+with the retirement date and the replacement that the provider's notice names, and starts
+anyway: a model past its retirement date fails at the first chat, unless its provider answers
+with another model. With `--json`, the warning has the code `model_deprecated`. This model was
 retired in 2025:
 
 ```console
@@ -329,14 +331,14 @@ be fooled by a log line: what limits a call that it should not make is the
 
 ## In code { #in-code }
 
-`mixtape run --assistant` builds an `Assistant(player, name, api_key=...)`, from
+`mixtape run --assistant` builds an `Assistant(player, model, api_key=...)`, from
 `mixtape.interfaces.assistant`, with the value of `MIXTAPE_ASSISTANT_KEY` as the `api_key`, and
 gives it to [`serve()`](http.md#in-code) as `assistant=`, which starts it with the server. The
-`name` is any of the [names above](#models), such as `"anthropic"`, and `api_key` is optional:
+`model` is any of the [names above](#models), such as `"anthropic"`, and `api_key` is optional:
 without it, the provider reads its own variable. `Assistant` raises `AssistantKeyError`, a
 `ValueError`, for the refusals of [the key](#key) and of [`auto`](#auto); `DEFAULT_MODELS`, the
 dict of the default models, is exported from the same module.
 `create_app()` takes the same argument, but does not start it: start it yourself with
-`async with assistant:`, or it keeps no logs or bus events. The `model` is a name, or a
+`async with assistant:`, or it keeps no logs or bus events. The `model` can also be a
 pydanticAI model you made yourself, which is how the tests of mixtape run it with a scripted
 model and no network.

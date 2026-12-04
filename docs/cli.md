@@ -877,7 +877,7 @@ Every error has a `code`, a stable name that a program matches on. It is the `co
 | `listen_failed` | | `--http` cannot listen for another reason |
 | `assistant_not_loopback` | | `--assistant` on an address that is not [loopback](assistant.md#loopback), or with `--allow-host` |
 | `assistant_model` | | the model that `--assistant` names cannot be made: [an unknown provider, or its API key missing](assistant.md#models) |
-| `assistant_key` | | `MIXTAPE_ASSISTANT_KEY` [does not go with the model](assistant.md#key): another provider's key, an admin key, or `auto` that [cannot tell the provider](assistant.md#auto) |
+| `assistant_key` | | `MIXTAPE_ASSISTANT_KEY` [does not go with the model](assistant.md#key): another provider's key, an admin key, an Anthropic or OpenAI key for a `gateway/` model, a key for a provider that takes none (`openai-chatgpt`, `openai-codex`), or `auto` that [cannot tell the provider](assistant.md#auto) |
 | `edits_error` | | the file of `--edits` is for [another pipeline](live-changes.md#persist-refused), cannot be read, or another player keeps it |
 | `connection_failed` | | a [client command](#client) cannot reach the player, or its connection broke |
 | `bad_response` | | the server of a client command does not answer as mixtape does |

@@ -107,7 +107,7 @@ def test_auto_takes_the_only_provider_variable_set(monkeypatch: pytest.MonkeyPat
             "gateway/anthropic:claude-sonnet-5-5",
             ANTHROPIC,
             "MIXTAPE_ASSISTANT_KEY is an Anthropic key, not one for gateway/anthropic",
-            "the gateway takes a key of its own: set it, or use --assistant anthropic",
+            "set MIXTAPE_ASSISTANT_KEY to the gateway's key, or use --assistant anthropic",
         ),
         (
             "anthropic",

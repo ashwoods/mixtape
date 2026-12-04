@@ -103,10 +103,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   variable; it is read from the environment only, and goes to the provider's client only. A key
   whose prefix is another provider's than the model's, or an admin key, is refused, and so is
   `auto` when it cannot tell the provider (`assistant_key`, exit status 2). A model that
-  pydanticAI marks deprecated gets a warning at the start (`model_deprecated`) and runs.
-  `Assistant(player, name, api_key=...)` takes the key, and raises `AssistantKeyError`. A change
-  of a default model will have a line here; the tests fail once pydanticAI marks one deprecated,
-  and a weekly workflow runs them with its newest release.
+  pydanticAI marks deprecated gets a warning at the start (`model_deprecated`), and starts
+  anyway: a model past its retirement date fails at the first chat.
+  `Assistant(player, model, api_key=...)` takes the key, and raises `AssistantKeyError`. A
+  change of a default model will have a line here.
 
 ### Changed
 - The docs and `--help` name `anthropic:claude-sonnet-5-5` and `openai:gpt-6.2-sol`, not

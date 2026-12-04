@@ -436,7 +436,7 @@ def test_a_deprecated_model_is_warned_of(
     tail = RingTail(None, list, poll=3600)
     monkeypatch.setattr(assistant, "shared_tail", lambda: tail)
     monkeypatch.setenv("MIXTAPE_ASSISTANT_KEY", KEY)
-    model = "anthropic:claude-sonnet-4-5"
+    model = "anthropic:claude-3-5-sonnet-20240620"
     argv = ["run", "--timeout", "1", "--http", "0", "--assistant", model, "fakesink"]
     try:
         assert main(argv) == 124

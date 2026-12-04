@@ -41,7 +41,12 @@ SAMPLES: list[Sample] = [
             "\nexit status 2",
         ),
     ),
-    run(PAGE, "key-wins", f"^{ANT_KEY} mixtape run --http 8047 --assistant anthropic ", exact=True),
+    run(
+        PAGE,
+        "key-wins",
+        f"^OPENAI_API_KEY=sk-proj-another-key {ANT_KEY} mixtape run --http 8047 --assistant auto ",
+        exact=True,
+    ),
     run(PAGE, "key-refused", f"^{ANT_KEY} mixtape run --http 8047 --assistant openai ", exact=True),
     run(PAGE, "auto", f"^{ANT_KEY} mixtape run --http 8047 --assistant auto", exact=True),
     run(PAGE, "auto-errors", f"^env -u {KEY} -u ANTHROPIC_API_KEY", exact=True),

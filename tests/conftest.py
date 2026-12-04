@@ -1,7 +1,5 @@
 # type: ignore
-import importlib.util
 import os
-from pathlib import Path
 
 import pytest
 
@@ -10,12 +8,8 @@ from tests.flaky import Timing
 
 pytest_plugins = ["pytester"]
 
-if _gstwheels.installed():
-    # GStreamer's PyPI wheels: the venv's gst-inspect-1.0 and gst-launch-1.0 are Python scripts
-    # that fail without a terminal (termios), as in a test's subprocess. Their programs, which
-    # the scripts start, come first on PATH; the environment they need is this process's.
-    cli = Path(importlib.util.find_spec("gstreamer_cli").origin).parent / "bin"
-    os.environ["PATH"] = f"{cli}{os.pathsep}{os.environ['PATH']}"
+# the tests' subprocesses have no terminal: tests/doc_samples.py puts them first too
+os.environ["PATH"] = os.pathsep.join([*_gstwheels.programs(), os.environ["PATH"]])
 
 
 def pytest_configure(config):

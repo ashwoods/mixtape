@@ -15,6 +15,7 @@ reads when the other is not set: the `.pth` of a child then sets the `_1_0` one 
 a child that starts GStreamer before it imports mixtape, or never imports it.
 """
 
+import importlib.util
 import logging
 import os
 import sys
@@ -66,6 +67,16 @@ def first_start() -> bool:
     takes from half a minute to a few minutes on macOS the first time."""
     registry = os.environ.get("GST_REGISTRY_1_0") or os.environ.get("GST_REGISTRY")
     return installed() and registry is not None and not Path(registry).exists()
+
+
+def programs() -> list[str]:
+    """The folder of the wheels' programs, or none without the wheels. The venv's
+    `gst-inspect-1.0` and `gst-launch-1.0` are Python scripts that start them and fail with no
+    terminal (`termios.error`); the programs need the environment of a Python with the wheels."""
+    if not installed():
+        return []
+    spec = importlib.util.find_spec("gstreamer_cli")
+    return [str(Path(spec.origin).parent / "bin")] if spec and spec.origin else []
 
 
 def announce_first_start() -> None:

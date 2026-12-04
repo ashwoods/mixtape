@@ -44,6 +44,7 @@ import pytest
 gi.require_version("Gst", "1.0")
 from gi.repository import Gst  # noqa: E402
 
+from mixtape import _gstwheels  # noqa: E402
 from mixtape.perf import RUST  # noqa: E402
 from mixtape.player import ensure_init  # noqa: E402
 
@@ -356,8 +357,10 @@ def run_command(
     for page, free in ports.items():
         command = re.sub(rf"\b{page}\b", free, command)
     env = {k: v for k, v in os.environ.items() if k not in SCRUBBED}
-    # `python3`, `mixtape` and `pytest` in the docs are the venv's, which has mixtape
-    env["PATH"] = os.pathsep.join([str(Path(sys.executable).parent), env["PATH"]])
+    # `python3`, `mixtape` and `pytest` in the docs are the venv's, which has mixtape; with the
+    # wheels, GStreamer's programs before the venv's scripts of the same names
+    venv = str(Path(sys.executable).parent)
+    env["PATH"] = os.pathsep.join([*_gstwheels.programs(), venv, env["PATH"]])
     env["LC_ALL"] = "C"
     env["NO_COLOR"] = "1"
     env["COLUMNS"] = "80"  # `--help` wraps its text to the width of the terminal

@@ -85,22 +85,116 @@ $ curl -s 127.0.0.1:8047/api/elements/s | grep -o '"viewers":[0-9]*'; kill -INT 
 
 The other property, `encoder`, is the H.264 encoder that the element found: the first installed
 of `vtenc_h264_hw`, `vtenc_h264`, `x264enc` and `openh264enc`. It is empty when there is none,
-and a viewer can still ask for JPEG.
+or when the sink has no `video` pad, and a viewer can still ask for JPEG.
+
+`mixtape inspect` lists both properties with the others of a named element, and `gst-inspect-1.0`
+says which pads the element has, and which caps they take:
+
+```console
+$ mixtape inspect "mixtapesink name=s" | sed -n '/^s /,$p'
+s (mixtapesink) — mixtape sink
+  async-handling   rw  boolean                = false    The bin will handle Asynchronous state changes
+  message-forward  rw  boolean                = false    Forwards all children messages
+  viewers          r-  integer 0..2147483647  = 0        The viewers connected
+  encoder          r-  string                 = ""       The H.264 encoder factory in use, or empty
+```
+
+```console
+$ gst-inspect-1.0 mixtapesink | grep -E "template|Availability|x-raw"
+  SINK template: 'audio'
+    Availability: On request
+      audio/x-raw
+  SINK template: 'video'
+    Availability: On request
+      video/x-raw
+```
+
+`mixtape inspect` shows only the elements that have a `name`, as
+[Inspect a player](cli.md#inspect-a-player) says, so give each sink one: it is also in the
+address of its stream.
 
 ## Several sinks { #several-sinks }
 
 Each `mixtapesink` is a stream of its own, with a tile for it. A `tee` sends one source to two
-of them, here at two sizes. Each branch of a `tee` needs its `queue`, as in any pipeline:
+of them, here at two sizes. Each branch of a `tee` needs its `queue`, as in any pipeline. Only
+`big` has an `audio` pad, which the source of sound reaches by the name `big.`:
 
 ```console
-$ mixtape run --http 8047 "videotestsrc is-live=true ! tee name=t \
-    t. ! queue ! videoscale ! video/x-raw,width=640,height=360 ! mixtapesink name=big \
-    t. ! queue ! videoscale ! video/x-raw,width=160,height=90 ! mixtapesink name=small"
+$ mixtape run --http 8047 "videotestsrc is-live=true pattern=smpte ! video/x-raw,width=640,height=360 \
+    ! tee name=t \
+    t. ! queue ! mixtapesink name=big \
+    audiotestsrc is-live=true wave=ticks ! big. \
+    t. ! queue ! videoscale ! video/x-raw,width=320,height=180 ! mixtapesink name=small"
 Serving on http://127.0.0.1:8047
 ```
 
-Neither sink has an `audio` pad, so their tiles have no sound. Give each sink a `name`: it is
-in the address of its stream.
+![The control page: the graph of the pipeline with its two mixtapesink elements, big and small, and under it the Preview strip with a live tile for each](images/preview-strip.png)
+
+The strip has a tile for each sink, headed by its name and the size of its picture. `big` has
+the Unmute control, as it has sound, and `small` has none. Click a sink in the graph to jump to
+its properties, with `viewers`.
+
+## Sound only { #audio-only }
+
+A sink needs no `video` pad. With sound alone, its tile has no picture:
+
+```console
+$ mixtape run --http 8047 "audiotestsrc is-live=true wave=ticks ! mixtapesink name=tone"
+Serving on http://127.0.0.1:8047
+```
+
+The tile for `tone` shows a short bar, with a level meter that scrolls as the sound comes, and
+the unmute control. The page waits about a second and a half for a picture before it decides
+there is none. The meter follows the sound whether it is muted or not. It needs the
+[secure context](#secure-context) that sound needs.
+
+## A file that ends { #file }
+
+A source that ends sends an EOS, and the sink passes it to the page. This writes a clip of ten
+seconds, with `jpegenc` and `avimux` from gst-plugins-good, and plays it from its file:
+
+```console
+$ mixtape run "videotestsrc num-buffers=300 ! jpegenc ! avimux ! filesink location=/tmp/clip.avi"
+$ mixtape run --http 8047 "filesrc location=/tmp/clip.avi ! decodebin ! mixtapesink name=clip"
+Serving on http://127.0.0.1:8047
+```
+
+The clip plays in real time, from the moment the server starts, whether a page watches it or
+not: the sink waits for the pipeline's clock. At its end the tile keeps the last picture, dimmed,
+and its status reads "ended", like that of the pipeline. A page that opens after the end gets no
+frames, as none are left: its Play button plays the clip again from the start.
+
+## Add a sink while it plays { #branch }
+
+A sink can join a pipeline that plays, with the `branch` command of
+[Changing the pipeline live](live-changes.md#cli-http): it links a chain to a new pad of a `tee`.
+Here the pipeline of [Several sinks](#several-sinks) gets a third branch, which draws the edges
+of the picture with `edgetv`, from gst-plugins-good. The command prints the keys of the
+elements that it put in:
+
+```console
+$ rm -f /tmp/ready
+$ mixtape run --http 8047 --json "videotestsrc is-live=true pattern=smpte ! video/x-raw,width=640,height=360 \
+    ! tee name=t \
+    t. ! queue ! mixtapesink name=big \
+    audiotestsrc is-live=true wave=ticks ! big. \
+    t. ! queue ! videoscale ! video/x-raw,width=320,height=180 ! mixtapesink name=small" \
+    > /tmp/ready 2>/dev/null &
+$ until [ -s /tmp/ready ] || ! kill -0 $!; do sleep 0.2; done
+$ mixtape call 8047 branch tee=t "element=queue ! videoconvert ! edgetv ! mixtapesink name=edges"
+$ mixtape call 8047 undo
+$ kill -INT $!; wait
+["queue2", "videoconvert0", "edgetv0", "edges"]
+"branch t: queue ! videoconvert ! edgetv ! edges"
+```
+
+Before the `undo`, the page has a third tile, `edges`, and a third sink in the graph. Its tile
+has no sound, as `edges` has no `audio` pad:
+
+![The control page after the branch: a third mixtapesink, edges, in the graph, a third tile in the Preview strip, and an Undo button in the graph's header that names the branch](images/preview-branch.png)
+
+*Undo* in the graph's header, which names the change, takes the branch out again, as `undo`
+does: its tile goes with it. In the page, *+ Branch* on the `tee` makes the same change.
 
 ## Without `--http` { #without-http }
 
@@ -113,6 +207,17 @@ warning: mixtapesink 'mixtapesink0' has no viewer without --http: its stream is 
 ```
 
 With several sinks the one warning lists them all.
+
+## From Python { #python }
+
+A [`Player`](library.md#play-a-pipeline) built from a description with a `mixtapesink` serves its page with
+[`serve()`](http.md#in-code), and reads the element like any other: `player.get("s.viewers")`
+and `player.get("s.encoder")`. This one asks for H.264 when the element found an encoder and for
+JPEG when it did not, connects as a viewer, and counts itself in `viewers`:
+
+```python
+--8<-- "examples/preview_player.py:player"
+```
 
 ## Read the stream from your own program { #read-the-stream }
 

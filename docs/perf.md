@@ -270,7 +270,7 @@ $ mixtape run "videotestsrc name=src is-live=true \
 Serving on http://127.0.0.1:8047
 ```
 
-![The control page of that pipeline: the graph, with the latency of each element and the fill of the queue q, above the charts of the pipeline latency, the element latency, the queue fill and the CPU](images/perf-live.png)
+![The control page of that pipeline: the graph, with the latency of the elements and the fill of the queue q, above the charts of the pipeline latency, the element latency, the queue fill and the CPU](images/perf-live.png)
 
 ## Try a change on the live pipeline { #trial }
 
@@ -335,8 +335,8 @@ Your numbers will differ. The result of a trial is JSON with these fields:
 In the block above `drift` is not empty, though nothing differed between its phases: that is the
 noise of a live pipeline over one-second phases, which is what to hold `changes` against.
 
-From Python it is `player.invoke("perf.trial", ...)` of a player that has the `perf` feature,
-and it returns a `Trial` object with those fields. This program tries the same 15 ms on the
+From Python, `await player.invoke("perf.trial", ...)` runs it on a player with the `perf`
+feature and returns a `Trial` with those fields. This program tries the same 15 ms on the
 `identity` of this pipeline, and prints what does not vary from run to run: what it tried,
 the phases that it measured, whether the `identity` got slower, and the value that came back.
 

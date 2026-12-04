@@ -140,8 +140,7 @@ approve or deny each call that asks, a Stop button that ends the turn, and Undo.
 after 30 requests to the model or 60 calls of tools. Each chat has its own history, and closing
 the page ends a running turn.
 
-A chat that has not begun is empty, with three questions to start from, such as "Why is a queue
-filling up?":
+A new chat shows three questions to start from, such as "Why is a queue filling up?":
 
 ![The control page with the assistant panel open and empty: a line that says to ask about the running pipeline, three suggested questions, and the box to type in](images/assistant.png)
 

@@ -186,7 +186,7 @@ This program mirrors the picture, sets a pattern and undoes both, and then pause
 
 The `insert` and `remove` that `mirror` calls refuse a paused pipeline, and so `mirror` fails
 with their `CommandError`. `mirror` has no check of its own, so
-[`unavailable()`](#refused) does not list it while the pipeline is paused. Give it a `when=`
+[`unavailable()`](reference.md#mixtape.Player.unavailable) does not list it while the pipeline is paused. Give it a `when=`
 check to say so: [Commands that cannot run](library.md#commands-that-cannot-run).
 
 Over HTTP a command of your own is a route like the built-in ones, and `mixtape call` runs it.
@@ -217,8 +217,9 @@ false
 "label":"remove flip"
 ```
 
-A command prints its result as JSON: `mirror` returns its `on`, and `show` the pattern. The
-`remove` is a change of its own, so the history keeps the insert and the set, and ends with the
+A command prints its result as JSON: `mirror` returns its `on`, and `show` the pattern.
+`on:=false` passes the JSON value `false`: see
+[From the command line and HTTP](#cli-http). The `remove` is a change of its own, so the history keeps the insert and the set, and ends with the
 removal.
 
 ## From the command line and HTTP { #cli-http }
@@ -245,8 +246,8 @@ error: Nothing to undo
 exit status 1
 ```
 
-The other four are called the same way. This pipeline has a tee, and the graph is the pipeline
-while a branch is on it, which `branch` links to the tee and `prune` takes off again:
+The other four are called the same way. This pipeline has a tee. The graph shows it with the
+branch `rq ! tap`, which `branch` links to the tee and `prune` takes off again:
 
 ```mermaid
 %%{init: {"flowchart": {"nodeSpacing": 20, "rankSpacing": 24, "subGraphTitleMargin": {"top": 4, "bottom": 12}}}}%%

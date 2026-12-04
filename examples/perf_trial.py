@@ -19,7 +19,10 @@ async def main() -> None:
         )
         print("tried", trial.set, "over", trial.previous)
         # > tried {'work.sleep-time': 15000} over {'work.sleep-time': 0}
-        print("phases:", [phase for phase, window in trial.windows if window is not None])
+        print(
+            "phases:",
+            [p for p in ("before", "during", "after") if getattr(trial.windows, p) is not None],
+        )
         # > phases: ['before', 'during', 'after']
 
         slower = {c.subject for c in trial.changes.regressions if c.metric == "element.latency"}

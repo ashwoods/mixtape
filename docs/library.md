@@ -113,7 +113,7 @@ pipeline, `src` and `sink` here, and not `videotestsrc0`. Give a name to what yo
 read and set, pass `expose=["videotestsrc0"]` to expose the elements of a name, also those that
 come later, or pass `expose_all=True` to expose every element. A running player exposes a name
 with its [`expose` command](concepts.md#only-named-elements-are-exposed). Until then
-`audiotestsrc0` is refused, and after it its properties are there to read and to set:
+`audiotestsrc0` is refused; after it, its properties can be read and set:
 
 ```mermaid
 %%{init: {"flowchart": {"nodeSpacing": 20, "rankSpacing": 24, "subGraphTitleMargin": {"top": 4, "bottom": 12}}}}%%

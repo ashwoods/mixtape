@@ -127,7 +127,7 @@ Serving on http://127.0.0.1:8047
 ```
 
 Open that address for a control page. It is generated from the player's model: this is the
-page of `examples/studio.py`, a player of your own with a test card, a tone and two commands:
+page of `examples/studio.py`, a `Player` subclass with a test card, a tone and two commands:
 
 ![The control page of the Studio player: the graph of its pipeline, the sections of its elements, its commands show and mirror and its properties gain and pattern](https://raw.githubusercontent.com/ashwoods/mixtape/main/docs/images/control-page.png)
 

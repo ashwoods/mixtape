@@ -10,7 +10,8 @@ the region that matters, in the light theme at twice the pixel density. With nam
 
 Needs Google Chrome or Chromium (set CHROME to its path when it is not found), the `http` and
 `assistant` extras, and, for perf-live, GStreamer's `x264enc` and the `gst-plugins-rs` tracers
-(see CONTRIBUTING.md). No pipeline or browser is left running, whatever happens.
+(see CONTRIBUTING.md). No pipeline or browser is left running when the script ends, fails or is interrupted with
+Ctrl-C.
 """
 
 import asyncio

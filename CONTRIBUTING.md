@@ -138,6 +138,23 @@ A sample that needs a tool or a GStreamer element the machine lacks skips. With
 `MIXTAPE_REQUIRE_ALL=1` it fails instead; CI sets it in the jobs that install everything (`rs`
 and macOS), so they cannot pass by skipping. A sample for another platform still skips.
 
+### Screenshots
+
+The pictures of the control page in `docs/images/` (`control-page`, `graph-edit`, `ended`,
+`perf-live` and `assistant`) come from `scripts/screenshots`: it runs each example with
+`mixtape run --http`, drives headless Chrome over the DevTools protocol and saves the PNGs in the
+light theme. Run it after a change to the page, and commit the images:
+
+```console
+$ uv run scripts/screenshots              # all five, about a minute
+$ uv run scripts/screenshots ended        # or only the ones you name
+```
+
+It needs Google Chrome or Chromium (set `CHROME` to its path when the script does not find it),
+the `http` and `assistant` extras (`uv sync` installs them), and, for `perf-live`, `x264enc` and
+the `gst-plugins-rs` tracers ([Perf](docs/perf.md) says where they come from). Nothing else:
+the `assistant` shot uses pydantic-ai's test model, which needs no API key.
+
 ## .ultimate
 
 `.ultimate/` configures [Ultimate](https://github.com/HazAT/ultimate), the coding agent the

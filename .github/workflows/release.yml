@@ -57,7 +57,7 @@ jobs:
             installer/install.sh
 
       - name: Attach to the release
-        run: gh release upload "$GITHUB_REF_NAME" dist/* installer/install.sh --repo "$GITHUB_REPOSITORY"
+        run: gh release upload "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY"
         env:
           GH_TOKEN: ${{ github.token }}
 
@@ -65,6 +65,11 @@ jobs:
         with:
           name: dist
           path: dist/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: installer/
 
   # Trusted publishing: pypi.org's mixtape project trusts this repository's release.yml in the
   # `pypi` environment, so no token is stored.
@@ -83,6 +88,24 @@ jobs:
           name: dist
           path: dist/
       - uses: pypa/gh-action-pypi-publish@release/v1
+
+  # The installer pins this version, so it is attached only once PyPI has it:
+  # releases/latest/download/install.sh never names a version PyPI lacks.
+  installer:
+    needs: pypi
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: installer
+          path: installer/
+      - name: Attach to the release
+        run: gh release upload "$GITHUB_REF_NAME" installer/install.sh --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
 
   # mixtape-sink (sink/), the Rust plugin of `mixtape[sink]`: a wheel for each platform and an
   # sdist. They build in parallel with `dist` once CI has passed, and are uploaded after mixtape.

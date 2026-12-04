@@ -87,7 +87,8 @@ that it came from this repository's release workflow before you run it:
 
 ```console
 $ gh release download --repo ashwoods/mixtape --pattern install.sh
-$ gh attestation verify install.sh --repo ashwoods/mixtape
+$ gh attestation verify install.sh --repo ashwoods/mixtape \
+    --signer-workflow ashwoods/mixtape/.github/workflows/release.yml
 $ sh install.sh
 ```
 

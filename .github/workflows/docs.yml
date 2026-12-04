@@ -46,17 +46,19 @@ jobs:
         if: github.event_name == 'workflow_run' || github.event_name == 'workflow_dispatch'
         run: |
           tmp="$(mktemp -d)"
-          if gh release download --repo "$GITHUB_REPOSITORY" --pattern install.sh --dir "$tmp" \
-              2>"$tmp/err"; then
+          # the release that triggered this deploy (its tag); by hand, the latest
+          if gh release download ${TAG:+"$TAG"} --repo "$GITHUB_REPOSITORY" --pattern install.sh \
+              --dir "$tmp" 2>"$tmp/err"; then
             cp "$tmp/install.sh" site/install.sh
           elif grep -q "no assets match" "$tmp/err"; then
-            echo "::warning::The latest release has no install.sh asset; serving the repository's unstamped copy."
+            echo "::warning::The release has no install.sh asset; serving the repository's unstamped copy."
           else
             cat "$tmp/err" >&2
             exit 1
           fi
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.workflow_run.head_branch }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site

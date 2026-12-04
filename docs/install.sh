@@ -5,7 +5,8 @@
 #
 # Read it first with `curl --proto '=https' --tlsv1.2 -LsSf https://shashi.to/mixtape/install.sh | less`.
 # Each GitHub release attaches this script with its provenance: `gh attestation verify install.sh
-# --repo ashwoods/mixtape` checks a copy came from the release workflow of ashwoods/mixtape.
+# --repo ashwoods/mixtape --signer-workflow ashwoods/mixtape/.github/workflows/release.yml` checks
+# a copy came from the release workflow of ashwoods/mixtape.
 #
 # What it does:
 #   1. Installs uv (https://docs.astral.sh/uv/) with astral's installer, only when `uv` is not
@@ -62,8 +63,7 @@ main() {
     fi
     warm_up "$bin"
     path_note="Add $bin to your PATH to run it."
-    if [ -z "${MIXTAPE_NO_MODIFY_PATH:-}" ]; then
-        uv tool update-shell --quiet
+    if [ -z "${MIXTAPE_NO_MODIFY_PATH:-}" ] && uv tool update-shell --quiet; then
         path_note="Open a new terminal to have it on your PATH."
     fi
 
@@ -71,14 +71,20 @@ main() {
     say "mixtape is installed. $path_note"
     say ""
     say "Try it:         mixtape run \"videotestsrc num-buffers=60 ! fakesink\" && echo done"
-    again="curl --proto '=https' --tlsv1.2 -LsSf https://shashi.to/mixtape/install.sh |"
-    [ -z "${MIXTAPE_EXTRAS+set}" ] || again="$again env MIXTAPE_EXTRAS=$MIXTAPE_EXTRAS"
-    say "Upgrade it:     $again sh"
+    vars="" # the variables this run had, for the same install again
+    [ -z "${MIXTAPE_EXTRAS+set}" ] || vars="$vars MIXTAPE_EXTRAS='$MIXTAPE_EXTRAS'"
+    [ -z "${MIXTAPE_NO_MODIFY_PATH:-}" ] || vars="$vars MIXTAPE_NO_MODIFY_PATH=1"
+    say "Upgrade it:     curl --proto '=https' --tlsv1.2 -LsSf https://shashi.to/mixtape/install.sh |${vars:+ env$vars} sh"
     say "Uninstall it:   uv tool uninstall mixtape"
 }
 
 say() { printf '%s\n' "$*"; }
-die() { printf '%s\n' "$@" >&2; exit 1; }
+die() { # LINE...: the first line is the error
+    printf 'error: %s\n' "$1" >&2
+    shift
+    [ $# -eq 0 ] || printf '%s\n' "$@" >&2
+    exit 1
+}
 
 has_gst() {
     "$1" -c 'import gi; gi.require_version("Gst", "1.0"); from gi.repository import Gst' \
@@ -108,10 +114,17 @@ ensure_uv() {
     command -v uv >/dev/null 2>&1 && return
     say "Installing uv (https://astral.sh/uv/install.sh)"
     [ -z "${MIXTAPE_NO_MODIFY_PATH:-}" ] || export UV_NO_MODIFY_PATH=1
-    curl --proto '=https' --tlsv1.2 -LsSf https://astral.sh/uv/install.sh |
-        env UV_PRINT_QUIET=1 sh
-    # The installer puts uv here; this shell's PATH does not have it yet.
-    PATH="${XDG_BIN_HOME:-$HOME/.local/bin}:$PATH"
+    # Downloaded first, so that a failed download fails here rather than run half a script.
+    uv_sh="$(mktemp "${TMPDIR:-/tmp}/uv-install.XXXXXX")"
+    curl --proto '=https' --tlsv1.2 -LsSf -o "$uv_sh" https://astral.sh/uv/install.sh ||
+        die "Could not download uv's installer from https://astral.sh/uv/install.sh."
+    env UV_PRINT_QUIET=1 sh "$uv_sh"
+    rm -f "$uv_sh"
+    # Where astral's installer puts uv, which this shell's PATH does not have yet.
+    for dir in "$HOME/.local/bin" "${XDG_DATA_HOME:+$XDG_DATA_HOME/../bin}" \
+        "${XDG_BIN_HOME:-}" "${UV_INSTALL_DIR:-}"; do
+        [ -z "$dir" ] || PATH="$dir:$PATH"
+    done
     command -v uv >/dev/null 2>&1 || die "uv was installed but is not on PATH."
 }
 
@@ -119,7 +132,7 @@ ensure_uv() {
 # macOS. The output goes to a log, which is shown only when this fails.
 warm_up() { # BIN
     log="$(mktemp "${TMPDIR:-/tmp}/mixtape-install.XXXXXX")"
-    say "Preparing GStreamer; the first time takes a few minutes..."
+    say "Preparing GStreamer; the first time takes a few minutes (its output: $log)..."
     if "$1/mixtape" run "videotestsrc num-buffers=60 ! fakesink" >"$log" 2>&1; then
         rm -f "$log"
         return
@@ -127,7 +140,7 @@ warm_up() { # BIN
     # A release without the `gst` extra has no GStreamer on macOS.
     if [ "$(uname -s)" = Darwin ] &&
         ! "$(uv tool dir)/mixtape/bin/python" -c 'import gi' 2>/dev/null; then
-        uv tool uninstall mixtape
+        uv tool uninstall mixtape || true
         rm -f "$log"
         die "This mixtape release has no GStreamer for macOS yet, so it is removed again." \
             "Install GStreamer with Homebrew instead: https://shashi.to/mixtape/"

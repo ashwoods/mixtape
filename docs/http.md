@@ -36,7 +36,10 @@ End of stream: still serving, Play starts it again
 
 What ends it, and what happens on an EOS (the `Demo`'s stream ends at once, as the second line
 says), an error or Ctrl-C, is on the
-[command line](cli.md#the-http-option) page.
+[command line](cli.md#the-http-option) page. After an EOS the page shows the state "ended"
+and the graph, and Play starts the stream again:
+
+![The top of the control page of the Demo player after its EOS: the state is ended, and the graph of the pipeline is below](images/ended.png)
 
 To control a player that `mixtape run --http` serves from a shell or a script without `curl`,
 `mixtape get`, `set`, `call` and `watch` use this API: see
@@ -50,9 +53,45 @@ alone; in a terminal of yours you would start it once, as above. They use the ad
 
 ## The control page { #the-control-page }
 
-`GET /` is a page that is generated from the model:
+`GET /` is a page that is generated from the model. This is the page of the `Studio` of
+[Changing the pipeline live](live-changes.md#own-command), a player of your own: a test card that
+a tee sends to two sinks, and a tone. It has two aliases, `gain` and `pattern`, and two commands,
+`show` and `mirror`.
 
-![The control page of the Demo player](images/control-page.png)
+```mermaid
+%%{init: {"flowchart": {"nodeSpacing": 20, "rankSpacing": 24, "subGraphTitleMargin": {"top": 4, "bottom": 12}}}}%%
+flowchart LR
+  %% studio
+  p0n0["<b>cam</b><br>videotestsrc"]
+  p0n1["<b>clock</b><br>timeoverlay"]
+  p0n2["<b>t</b><br>tee"]
+  p0n3["queue"]
+  p0n4["<b>screen</b><br>fakesink"]
+  p0n5["queue"]
+  p0n6["videoscale"]
+  p0n7["<b>thumb</b><br>fakesink"]
+  p0n8["<b>tone</b><br>audiotestsrc"]
+  p0n9["<b>vol</b><br>volume"]
+  p0n10["<b>speaker</b><br>fakesink"]
+  p0n11["video/x-raw<br>width=160<br>height=120"]
+  p0n0 --> p0n1
+  p0n1 --> p0n2
+  p0n2 --> p0n3
+  p0n2 --> p0n5
+  p0n3 --> p0n4
+  p0n5 --> p0n6
+  p0n6 --> p0n11
+  p0n8 --> p0n9
+  p0n9 --> p0n10
+  p0n11 --> p0n7
+```
+
+```console
+$ mixtape run --http 8047 examples/studio.py:Studio
+Serving on http://127.0.0.1:8047
+```
+
+![The control page of the Studio player: the header says the state is playing, the graph has a tee that feeds two branches and a tone on its own, and the sections of the elements, the commands show and mirror and the properties gain and pattern are below](images/control-page.png)
 
 - At the top, the player's name and state, the transport (play, pause, stop and an EOS), the
   position and whether the page is connected. The transport buttons, the seek bar and the *Run*

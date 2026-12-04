@@ -136,6 +136,91 @@ A sink that you add takes a moment to preroll, and the pipeline reports PAUSED u
 a change made at once after a `branch` can be refused as paused. Wait for the state to be
 `playing`, or for the `StateChanged` event, before the next.
 
+## A command of your own { #own-command }
+
+The five commands are methods of `Player`, so a command of your own can call them. This `Studio`
+plays a test card, which a tee sends to a screen and to a thumbnail, and a tone. Its `show`
+sets the pattern, and its `mirror` puts a `videoflip` in after the clock, or takes it out.
+[Subclass Player](library.md#subclass-player) explains `prop` and `command`. The graph is the
+pipeline as it starts, with no flip:
+
+```mermaid
+%%{init: {"flowchart": {"nodeSpacing": 20, "rankSpacing": 24, "subGraphTitleMargin": {"top": 4, "bottom": 12}}}}%%
+flowchart LR
+  %% studio
+  p0n0["<b>cam</b><br>videotestsrc"]
+  p0n1["<b>clock</b><br>timeoverlay"]
+  p0n2["<b>t</b><br>tee"]
+  p0n3["queue"]
+  p0n4["<b>screen</b><br>fakesink"]
+  p0n5["queue"]
+  p0n6["videoscale"]
+  p0n7["<b>thumb</b><br>fakesink"]
+  p0n8["<b>tone</b><br>audiotestsrc"]
+  p0n9["<b>vol</b><br>volume"]
+  p0n10["<b>speaker</b><br>fakesink"]
+  p0n11["video/x-raw<br>width=160<br>height=120"]
+  p0n0 --> p0n1
+  p0n1 --> p0n2
+  p0n2 --> p0n3
+  p0n2 --> p0n5
+  p0n3 --> p0n4
+  p0n5 --> p0n6
+  p0n6 --> p0n11
+  p0n8 --> p0n9
+  p0n9 --> p0n10
+  p0n11 --> p0n7
+```
+
+```python
+--8<-- "examples/studio.py:player"
+```
+
+`mirror` reads the graph to know whether the flip is there, so a second `mirror(on=True)`
+changes nothing. The flip is a change of the history like any other, and `undo` takes it out.
+This program mirrors the picture, sets a pattern and undoes both, and then pauses the pipeline:
+
+```python
+--8<-- "examples/studio.py:main"
+```
+
+The `insert` and `remove` that `mirror` calls refuse a paused pipeline, and so `mirror` fails
+with their `CommandError`. `mirror` has no check of its own, so
+[`unavailable()`](#refused) does not list it while the pipeline is paused. Give it a `when=`
+check to say so: [Commands that cannot run](library.md#commands-that-cannot-run).
+
+Over HTTP a command of your own is a route like the built-in ones, and `mixtape call` runs it.
+The server plays the pipeline of the `Studio`, which you can see on the
+[control page](http.md#the-control-page):
+
+```console
+$ rm -f /tmp/ready
+$ mixtape run --http 8047 --json examples/studio.py:Studio > /tmp/ready 2>/dev/null &
+$ until [ -s /tmp/ready ] || ! kill -0 $!; do sleep 0.2; done
+$ until [ "$(mixtape get 8047 state)" = playing ]; do sleep 0.2; done
+$ mixtape call 8047 | grep -E 'show|mirror'
+$ mixtape call 8047 mirror
+$ mixtape call 8047 show pattern=snow
+$ curl -s 127.0.0.1:8047/api/history | grep -o '"label":"[^"]*"'
+$ mixtape call 8047 mirror on:=false
+$ curl -s 127.0.0.1:8047/api/history | grep -o '"label":"[^"]*"'
+$ kill -INT $!; wait
+  show(pattern: smpte|ball|snow = smpte)                  Show a test pattern.
+  mirror(on: boolean = true)                              Mirror the picture: put a videoflip in after the clock, or take it out.
+true
+"snow"
+"label":"insert flip after clock"
+"label":"set pattern"
+false
+"label":"insert flip after clock"
+"label":"set pattern"
+"label":"remove flip"
+```
+
+A command prints its result as JSON: `mirror` returns its `on`, and `show` the pattern. The
+`remove` is a change of its own, so the history keeps the insert and the set, and ends with the
+removal.
+
 ## From the command line and HTTP { #cli-http }
 
 The commands are in the model like every command, so
@@ -159,6 +244,54 @@ $ kill -INT $!; wait
 error: Nothing to undo
 exit status 1
 ```
+
+The other four are called the same way. This pipeline has a tee, and the graph is the pipeline
+while a branch is on it, which `branch` links to the tee and `prune` takes off again:
+
+```mermaid
+%%{init: {"flowchart": {"nodeSpacing": 20, "rankSpacing": 24, "subGraphTitleMargin": {"top": 4, "bottom": 12}}}}%%
+flowchart LR
+  %% cli-branch
+  p0n0["audiotestsrc"]
+  p0n1["<b>t</b><br>tee"]
+  p0n2["<b>q</b><br>queue"]
+  p0n3["<b>sink</b><br>fakesink"]
+  p0n4["<b>rq</b><br>queue"]
+  p0n5["<b>tap</b><br>fakesink"]
+  p0n0 --> p0n1
+  p0n1 --> p0n2
+  p0n1 --> p0n4
+  p0n2 --> p0n3
+  p0n4 --> p0n5
+```
+
+A new sink takes a moment to preroll, so the commands wait for the state to be `playing` before
+the `prune`, as [What is refused](#refused) says. `replace` puts a queue of another size in the
+place of `q`, and `remove` takes it out. The history has each change, with the label that its
+command made:
+
+```console
+$ rm -f /tmp/ready
+$ mixtape run --http 8047 --json "audiotestsrc is-live=true ! tee name=t ! queue name=q ! fakesink name=sink" > /tmp/ready 2>/dev/null &
+$ until [ -s /tmp/ready ] || ! kill -0 $!; do sleep 0.2; done
+$ until [ "$(mixtape get 8047 state)" = playing ]; do sleep 0.2; done
+$ mixtape call 8047 branch tee=t "element=queue name=rq ! fakesink name=tap"
+$ until [ "$(mixtape get 8047 state)" = playing ]; do sleep 0.2; done
+$ mixtape call 8047 prune element=rq
+$ mixtape call 8047 replace element=q "by=queue name=q2 max-size-buffers=5"
+$ mixtape call 8047 remove element=q2
+$ curl -s 127.0.0.1:8047/api/history | grep -o '"label":"[^"]*"'
+$ kill -INT $!; wait
+["rq", "tap"]
+["q2"]
+"label":"branch t: rq ! tap"
+"label":"prune rq"
+"label":"replace q by q2"
+"label":"remove q2"
+```
+
+`branch` and `replace` print the names of the elements they made; `prune` and `remove` print
+nothing.
 
 `POST /api/commands/NAME` takes the arguments as a JSON object, and `GET /api/history` returns
 the [history](#history). Here an insert is undone, a second `undo` finds nothing to undo, and an
@@ -185,6 +318,11 @@ $ kill -INT $!; wait
 
 The [control page](http.md#the-control-page) disables the commands that cannot run, with the
 reason, and runs these commands on its graph, with *Undo* and *Redo* in the graph's header.
+Here the page has just run `insert amp after vol`, and *Undo insert amp after vol* is in the
+header. The form to insert another element is open on the link from `vol` to `amp`,
+with an audio capsfilter as a *Try* chip to click:
+
+![The graph of the control page after "insert amp after vol": the header says "Undo insert amp after vol", and the form "Insert between vol and amp" is open on the link from vol to amp, with a capsfilter as a Try chip](images/graph-edit.png)
 `GET /api/graph` gives each node its `edits`, the commands from this page that its pads and
 links allow on it, and the page draws a control only where one applies.
 

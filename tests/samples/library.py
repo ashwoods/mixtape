@@ -31,6 +31,8 @@ SAMPLES: list[Sample] = [
         "until-eos",
         "examples/lib_until_eos.py",
     ),
+    prints(PAGE, "ended", "examples/lib_ended.py"),
+    prints(PAGE, "expose", "examples/lib_expose.py"),
     prints(
         PAGE,
         "run",

@@ -196,7 +196,7 @@ def overview(player: Player) -> str:
 
 def build_agent(model: Model | str) -> Agent[Deps, str]:
     """The agent for `model`, a pydanticAI model or model name such as
-    `anthropic:claude-sonnet-4-5`. Raises pydanticAI's error for a model it cannot make: an
+    `anthropic:claude-sonnet-5-5`. Raises pydanticAI's error for a model it cannot make: an
     unknown provider, a missing API key."""
     agent = Agent(
         model,

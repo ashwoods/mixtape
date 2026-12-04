@@ -446,7 +446,7 @@ def _assistant(player: Player, name: str) -> Assistant | None:
     try:
         assistant = Assistant(player, name, api_key=os.environ.get(KEY_VARIABLE) or None)
     except AssistantKeyError as exc:
-        _fail(f"--assistant {name}: {exc}", "assistant_key")
+        _fail(f"--assistant {name}: {exc}", "assistant_key", exc.hint)
         return None
     except Exception as exc:  # pydanticAI's: an unknown provider, a missing API key
         _fail(f"--assistant {name}: {exc}", "assistant_model")

@@ -27,6 +27,7 @@ USED = {
     "pydantic_ai.messages": ("ModelMessage", "TextPart", "TextPartDelta", "ToolCallPart"),
     "pydantic_ai.models": ("Model", "infer_model", "infer_model_profile"),
     "pydantic_ai.providers": ("Provider", "infer_provider_class"),
+    "pydantic_ai.providers.gateway": ("gateway_provider",),
     "pydantic_ai.tools": ("DeferredToolRequests", "DeferredToolResults", "ToolDenied"),
     "pydantic_ai.usage": ("UsageLimits",),
     "pydantic_ai.models.function": ("AgentInfo", "DeltaToolCall", "FunctionModel"),

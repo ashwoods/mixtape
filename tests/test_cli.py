@@ -377,6 +377,13 @@ def test_assistant_is_served_with_its_model(
 KEY = "sk-ant-api03-" + "k" * 40
 
 
+@pytest.fixture(autouse=True)
+def no_assistant_keys(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The keys of the developer's shell would change what `--assistant` does."""
+    for variable in ("MIXTAPE_ASSISTANT_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"):
+        monkeypatch.delenv(variable, raising=False)
+
+
 @pytest.mark.parametrize("as_json", [False, True])
 def test_a_key_of_another_provider_is_refused(
     as_json: bool, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -386,15 +393,16 @@ def test_a_key_of_another_provider_is_refused(
     argv = ["run", "--http", "0", "--assistant", "openai", "fakesink"]
     assert main([*argv, "--json"] if as_json else argv) == 2
     err = capsys.readouterr().err
-    message = "--assistant openai: MIXTAPE_ASSISTANT_KEY is an Anthropic key, not one of openai"
+    message = "--assistant openai: MIXTAPE_ASSISTANT_KEY is an Anthropic key, not one for openai"
+    hint = "use --assistant anthropic or auto, or set a key for openai"
     if as_json:
         assert json.loads(err)["error"] == {
             "code": "assistant_key",
             "message": message,
-            "hint": None,
+            "hint": hint,
         }
     else:
-        assert err == f"error: {message}\n"
+        assert err == f"error: {message}: {hint}\n"
 
 
 def test_the_key_selects_the_default_model_and_is_never_printed(
@@ -432,10 +440,8 @@ def test_a_deprecated_model_is_warned_of(
     argv = ["run", "--timeout", "1", "--http", "0", "--assistant", model, "fakesink"]
     try:
         assert main(argv) == 124
-        assert capsys.readouterr().err.startswith(
-            f"warning: {model} is deprecated by its provider, which retired it on 2026-11-30: "
-            "it recommends --assistant anthropic:claude-sonnet-5-5\n"
-        )
+        # its date and replacement are pydanticAI's, which tests/test_assistant_models.py fakes
+        assert capsys.readouterr().err.startswith(f"warning: {model} is deprecated by its provider")
     finally:
         tail.close()
 

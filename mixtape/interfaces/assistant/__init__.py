@@ -56,10 +56,11 @@ class Assistant:
     ):
         self.player = player
         if isinstance(model, str):
-            self.model = model_name(model, api_key)
-            model = build_model(self.model, api_key)
+            name = model_name(model, api_key)
+            model = build_model(name, api_key)
         else:
-            self.model = f"{model.system}:{model.model_name}"
+            name = f"{model.system}:{model.model_name}"
+        self.model = name
         """The model's name, as the page shows it"""
         self.agent = build_agent(model)
         self.store = LogStore()

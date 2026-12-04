@@ -30,7 +30,12 @@ NAMES = {"anthropic": "an Anthropic", "openai": "an OpenAI"}
 
 
 class AssistantKeyError(ValueError):
-    """The API key does not go with the model, or `auto` cannot tell the provider."""
+    """The API key does not go with the model, or `auto` cannot tell the provider: `hint` says
+    what to do instead."""
+
+    def __init__(self, message: str, hint: str | None = None):
+        super().__init__(message)
+        self.hint = hint
 
 
 def key_provider(key: str) -> str | None:
@@ -38,7 +43,10 @@ def key_provider(key: str) -> str | None:
     prefix does not tell (a Mistral key has none, and many providers' start with `sk-`). Raises
     AssistantKeyError for an admin key, which cannot call models."""
     if key.startswith(("sk-ant-admin", "sk-admin-")):
-        raise AssistantKeyError(f"{KEY_VARIABLE} is an admin key, which cannot call models")
+        raise AssistantKeyError(
+            f"{KEY_VARIABLE} is an admin key, which cannot call models",
+            "set an API key of the provider's console instead",
+        )
     if key.startswith("sk-ant-api"):
         return "anthropic"
     # a legacy OpenAI key is `sk-` and a body with this marker in it
@@ -51,23 +59,29 @@ def model_name(name: str, key: str | None) -> str:
     """The pydanticAI model name of `--assistant NAME`: NAME itself, or `PROVIDER:MODEL` with the
     default model for a provider of `DEFAULT_MODELS`, which `auto` takes from the `key`, or
     without one from the only provider whose own variable is set. Raises AssistantKeyError when
-    `auto` cannot tell the provider, or the key is another provider's than NAME's."""
+    `auto` cannot tell the provider, or the key is another provider's than NAME's. `test`, the
+    model of pydanticAI's tests, takes no key."""
+    if name == "test":
+        return name
     known = key_provider(key) if key else None
     if name == "auto":
         name = known or _provider_of_environment(key)
     if name in DEFAULT_MODELS:
         name = f"{name}:{DEFAULT_MODELS[name]}"
     provider = name.partition(":")[0]
-    if known is not None and name != "test" and not _same_provider(provider, known):
-        raise AssistantKeyError(f"{KEY_VARIABLE} is {NAMES[known]} key, not one of {provider}")
+    if known is not None and not _same_provider(provider, known):
+        raise AssistantKeyError(
+            f"{KEY_VARIABLE} is {NAMES[known]} key, not one for {provider}",
+            f"use --assistant {known} or auto, or set a key for {provider}",
+        )
     return name
 
 
 def _provider_of_environment(key: str | None) -> str:
     if key:
         raise AssistantKeyError(
-            f"the provider of {KEY_VARIABLE} cannot be told from its prefix: name it, as in "
-            "--assistant PROVIDER:MODEL"
+            f"the provider of {KEY_VARIABLE} cannot be told from its prefix",
+            "name it, as in --assistant PROVIDER:MODEL",
         )
     found = [name for name, variable in PROVIDER_VARIABLES.items() if os.environ.get(variable)]
     if len(found) == 1:
@@ -75,14 +89,17 @@ def _provider_of_environment(key: str | None) -> str:
     if found:
         variables = " and ".join(PROVIDER_VARIABLES[provider] for provider in found)
         choices = " or ".join(f"--assistant {provider}" for provider in found)
-        raise AssistantKeyError(f"{variables} are both set: name the provider, {choices}")
+        raise AssistantKeyError(f"{variables} are both set", f"name the provider, {choices}")
     variables = " or ".join(PROVIDER_VARIABLES.values())
-    raise AssistantKeyError(f"no API key: set {KEY_VARIABLE}, or {variables}")
+    raise AssistantKeyError("no API key", f"set {KEY_VARIABLE}, or {variables}")
 
 
 def _same_provider(provider: str, other: str) -> bool:
-    """Whether two provider names have one client, as `openai-responses` and `openai`. An unknown
-    name is: pydanticAI refuses it next, in its own words."""
+    """Whether two provider names have one client, as `openai-responses` and `openai`. A
+    `gateway/` one is the gateway's, which takes its own key. An unknown name is: pydanticAI
+    refuses it next, in its own words."""
+    if provider.startswith("gateway/"):
+        return False
     try:
         return infer_provider_class(provider) is infer_provider_class(other)
     except ValueError:
@@ -91,18 +108,29 @@ def _same_provider(provider: str, other: str) -> bool:
 
 def build_model(name: str, key: str | None) -> Model | str:
     """The model of `name` with `key` given to its provider, or the name as it is without a key,
-    for pydanticAI to read the provider's variable. Raises pydanticAI's error for a model it
-    cannot make."""
+    for pydanticAI to read the provider's variable, and for a provider it does not know, so that
+    it refuses it in its own words. Raises pydanticAI's error for a model it cannot make."""
+    provider_name = name.partition(":")[0]
     if key is None or name == "test":
         return name
+    if not provider_name.startswith("gateway/"):
+        try:
+            infer_provider_class(provider_name)
+        except ValueError:
+            return name
 
-    def provider(provider_name: str) -> Provider[Any]:
+    def provider(provider_name: str) -> Provider[Any]:  # pydanticAI's `infer_provider`, keyed
+        if provider_name.startswith("gateway/"):
+            from pydantic_ai.providers.gateway import gateway_provider
+
+            upstream: Any = provider_name.removeprefix("gateway/")
+            return gateway_provider(upstream, api_key=key)
         cls: Any = infer_provider_class(provider_name)
         try:
             return cls(api_key=key)
-        except TypeError:  # a provider that signs in otherwise, as Bedrock
+        except TypeError:  # one that signs in otherwise, as openai-chatgpt
             raise AssistantKeyError(
-                f"the {provider_name} provider takes no API key: unset {KEY_VARIABLE}"
+                f"the {provider_name} provider takes no API key", f"unset {KEY_VARIABLE}"
             ) from None
 
     return infer_model(name, provider_factory=provider)

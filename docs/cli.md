@@ -621,7 +621,8 @@ state = playing
 
 `watch` prints until the server closes the connection, then exits 0. Here it runs in the
 background until it has the graph, then the server stops, with the EOS of a Ctrl-C; this keeps
-the lines of the first messages and of that EOS:
+the lines of the first messages and of that EOS. It stops reading at the EOS: the stop after it
+may send more, such as the graph without its caps, before the connection closes:
 
 ```console
 $ rm -f /tmp/ready /tmp/events
@@ -631,7 +632,7 @@ $ until [ -s /tmp/ready ] || ! kill -0 $server; do sleep 0.2; done
 $ mixtape watch 8047 > /tmp/events &
 $ until grep -qs '"graph"' /tmp/events || ! kill -0 $!; do sleep 0.2; done
 $ kill -INT $server; wait
-$ grep -o -E '^\{"type": "(model|values|graph|eos)"' /tmp/events
+$ sed '/^{"type": "eos"/q' /tmp/events | grep -o -E '^\{"type": "(model|values|graph|eos)"'
 {"type": "model"
 {"type": "values"
 {"type": "graph"

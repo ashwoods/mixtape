@@ -17,6 +17,7 @@ nav:
   - Concepts: concepts.md
   - Guides:
       - Command line: cli.md
+      - Config files: config.md
       - Writing an application: library.md
       - Changing the pipeline live: live-changes.md
       - Measuring performance: perf.md
@@ -78,6 +79,7 @@ plugins:
           - live-changes.md: "`insert`, `remove`, `replace`, `branch` and `prune` on a playing pipeline, the history with `undo` and `redo`, what is refused"
           - perf.md: the `perf` feature, recording a run, comparing two runs, budgets in pytest
           - cli.md: "`mixtape run`, `mixtape inspect`, `--set`, `--http`, `--feature`, exit statuses"
+          - config.md: "`mixtape.toml` or `[tool.mixtape]` for the options of `run`, `inspect` and `perf compare`, named pipelines (`mixtape run @NAME`), `mixtape config`, `--config` and `--no-config`, and the risks of a file you did not write"
           - two-pipelines.md: pipelines that feed each other, in one process or two
           - preview.md: "watch a pipeline's video and audio in the browser with `mixtapesink`: install, `--http`, several sinks, reading the stream from a program, secure context, no authentication"
           - http.md: the REST and WebSocket endpoints, the stream of a `mixtapesink`, the control page, serving from your own code

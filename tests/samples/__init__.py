@@ -5,6 +5,7 @@ from tests.doc_samples import Sample
 from . import (
     assistant,
     cli,
+    config,
     features,
     graphs,
     http,
@@ -23,6 +24,7 @@ SAMPLES: list[Sample] = [
     *readme.SAMPLES,
     *index.SAMPLES,
     *cli.SAMPLES,
+    *config.SAMPLES,
     *features.SAMPLES,
     *library.SAMPLES,
     *live_changes.SAMPLES,

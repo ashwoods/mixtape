@@ -107,6 +107,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   anyway: a model past its retirement date fails at the first chat.
   `Assistant(player, model, api_key=...)` takes the key, and raises `AssistantKeyError`. A
   change of a default model will have a line here.
+- Config files: `mixtape run`, `mixtape inspect` and `mixtape perf compare` read the defaults of
+  their options from a `mixtape.toml`, or a `[tool.mixtape]` table of a `pyproject.toml`, found
+  from the current folder up to the one that has `.git`, and from the user's
+  `$XDG_CONFIG_HOME/mixtape/mixtape.toml` (`~/.config/mixtape/mixtape.toml`). The keys are the
+  options' long names and `target`, at the top of the file or in `[run]`, `[inspect]` and
+  `[perf.compare]`. A flag beats a file, and replaces a list of it. A command that took
+  settings from a file prints `Settings from ./mixtape.toml: target, http` on stderr, and an
+  error in a file names the file and the key (`config_error`, exit status 2). A file cannot set
+  `json`, `events`, `verbose` or a key that looks like a secret. See [Config files](config.md).
+- Named pipelines: `[pipelines.NAME]` in a config file, run with `mixtape run @NAME` and
+  `mixtape inspect @NAME`; a file whose `target` is `"@NAME"` makes it the default. An unknown
+  name is `bad_target`.
+- `mixtape config [--json]` shows the files that the commands read and each setting with the
+  file and key it comes from, checks every value with its option's parser, and masks
+  `MIXTAPE_ASSISTANT_KEY`.
+- `--config FILE` and `--no-config`, before or after the command, and the variables
+  `MIXTAPE_CONFIG_FILE` and `MIXTAPE_NO_CONFIG`, choose the config file or turn the files off.
+  When a folder has a `mixtape.toml` and a `[tool.mixtape]` table, the table is ignored, with a
+  warning (`config_ignored`).
 
 ### Changed
 - The docs and `--help` name `anthropic:claude-sonnet-5-5` and `openai:gpt-6.2-sol`, not

@@ -90,6 +90,13 @@ class Setting:
     file: Path
     key: str  # where in the file, dotted: `run.http`, `pipelines.demo.set`
 
+    @property
+    def arg(self) -> Any:
+        """The value as the option's parser takes it: a number as a string."""
+        if isinstance(self.value, int | float) and not isinstance(self.value, bool):
+            return str(self.value)
+        return self.value
+
 
 @dataclass(frozen=True)
 class File:
@@ -99,20 +106,24 @@ class File:
 
 @dataclass
 class Config:
-    """The settings of the files that were read, merged key by key: where both files have one
-    in the same table, the project's wins."""
+    """The settings of the files that were read, the user's then the project's: each file gives
+    a command its settings, the project's winning key by key, and a `[pipelines.NAME]` of the
+    project's replaces the user's of that name whole."""
 
     files: list[File] = field(default_factory=list)
     chosen_by: str = "discovery"  # or --config, MIXTAPE_CONFIG_FILE, --no-config, MIXTAPE_NO_CONFIG
-    values: dict[tuple[str, ...], Setting] = field(default_factory=dict)
+    values: list[dict[tuple[str, ...], Setting]] = field(default_factory=list)  # of each file
     warnings: list[tuple[str, str]] = field(default_factory=list)  # (code, message)
 
     def pipelines(self) -> dict[str, dict[str, Setting]]:
         """The settings of each `[pipelines.NAME]`, by name."""
         found: dict[str, dict[str, Setting]] = {}
-        for path, setting in self.values.items():
-            if path[0] == "pipelines":
-                found.setdefault(path[1], {})[path[2]] = setting
+        for values in self.values:
+            tables: dict[str, dict[str, Setting]] = {}
+            for path, setting in values.items():
+                if path[0] == "pipelines":
+                    tables.setdefault(path[1], {})[path[2]] = setting
+            found.update(tables)
         return found
 
     def pipeline(self, name: str) -> dict[str, Setting]:
@@ -144,10 +155,11 @@ class Config:
         (the words given) or else the `target` of the files."""
         keys = COMMANDS[command]
         found: dict[str, Setting] = {}
-        for prefix in ((), TABLES[command]):
-            for key in keys:
-                if (setting := self.values.get((*prefix, key))) is not None:
-                    found[key] = setting
+        for values in self.values:
+            for prefix in ((), TABLES[command]):
+                for key in keys:
+                    if (setting := values.get((*prefix, key))) is not None:
+                        found[key] = setting
         name = None
         if target:
             if target[0].startswith("@"):
@@ -190,12 +202,13 @@ def user_file() -> Path:
 
 def project_file(start: Path) -> tuple[File | None, list[tuple[str, str]]]:
     """The first `mixtape.toml`, or `pyproject.toml` with a `[tool.mixtape]` table, from
-    `start` up to the folder that has `.git`, and a warning when a folder has both."""
+    `start` up to the folder that has `.git`, and a warning when a folder has both. A file of
+    another user is passed over with a warning, as in a shared /tmp."""
+    warnings: list[tuple[str, str]] = []
     for folder in (start, *start.parents):
         own, pyproject = folder / FILE_NAME, folder / "pyproject.toml"
-        has_table = pyproject.is_file() and _has_tool_table(pyproject)
-        if own.is_file():
-            warnings = []
+        has_table = _has_tool_table(pyproject)
+        if own.is_file() and _owned(own, warnings):
             if has_table:
                 message = (
                     f"{shown(pyproject)} has a [tool.mixtape] table too: it is ignored, as "
@@ -203,18 +216,37 @@ def project_file(start: Path) -> tuple[File | None, list[tuple[str, str]]]:
                 )
                 warnings.append(("config_ignored", message))
             return File(own, "project"), warnings
-        if has_table:
-            return File(pyproject, "project"), []
+        if has_table and _owned(pyproject, warnings):
+            return File(pyproject, "project"), warnings
         if (folder / ".git").exists():  # a folder, or a file in a worktree
             break
-    return None, []
+    return None, warnings
+
+
+def _owned(path: Path, warnings: list[tuple[str, str]]) -> bool:
+    """Whether the current user owns `path`; if not, a warning says it is ignored."""
+    if path.stat().st_uid == os.getuid():
+        return True
+    warnings.append(("config_ignored", f"{shown(path)} is ignored: another user owns it"))
+    return False
 
 
 def _has_tool_table(pyproject: Path) -> bool:
-    text = pyproject.read_text(encoding="utf-8")
-    if "tool.mixtape" not in text:  # an unrelated pyproject.toml is not parsed: it may be broken
+    """Whether `pyproject` has a `[tool.mixtape]` table. One that does not name mixtape is not
+    parsed, and one that cannot be read or is not TOML has none: it is not mixtape's file."""
+    try:
+        text = pyproject.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
         return False
-    return "mixtape" in _parse(pyproject, text).get("tool", {})
+    if "mixtape" not in text:
+        return False
+    try:
+        tool = tomllib.loads(text).get("tool", {})
+    except tomllib.TOMLDecodeError:
+        if "tool.mixtape" in text:  # it is meant to be mixtape's: say what is wrong
+            _parse(pyproject)
+        return False
+    return isinstance(tool, dict) and "mixtape" in tool
 
 
 def load(
@@ -239,14 +271,15 @@ def load(
         project, config.warnings = project_file(Path.cwd())
         if project is not None and not (user.is_file() and user.samefile(project.path)):
             config.files.append(project)
-    for file in config.files:
-        config.values.update(_read(file.path))
+    config.values = [_read(file.path) for file in config.files]
     return config
 
 
-def _parse(path: Path, text: str | None = None) -> dict[str, Any]:
+def _parse(path: Path) -> dict[str, Any]:
     try:
-        return tomllib.loads(path.read_text(encoding="utf-8") if text is None else text)
+        return tomllib.loads(path.read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise ConfigError(f"{shown(path)} cannot be read: {exc.strerror}") from None
     except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
         raise ConfigError(f"{shown(path)} is not valid TOML: {exc}") from None
 
@@ -346,7 +379,7 @@ class _Reader:
                 self.invalid(dotted, kind, value)
             if key in NUMBERS and isinstance(value, str):
                 self.invalid(dotted, "a number", value)
-            return str(value)
+            return value
         assert key in STRINGS, key
         if not isinstance(value, str) or not value.strip():
             self.invalid(dotted, "a string that is not empty", value)
@@ -359,10 +392,16 @@ class _Reader:
         return value
 
     def relative(self, path: str) -> str:
-        """A path of the file, relative to its folder, as one relative to the current folder."""
-        if os.path.isabs(path):
-            return path
-        return os.path.relpath(self.path.parent / path)
+        """A path of the file, relative to its folder, as one relative to the current folder
+        when the file is in it or above it, else as an absolute one."""
+        expanded = os.path.expanduser(path)
+        found = self.path.parent / expanded
+        cwd = Path.cwd()
+        if os.path.isabs(expanded) or not (
+            cwd == self.path.parent or self.path.parent in cwd.parents
+        ):
+            return os.path.normpath(found)
+        return os.path.relpath(found)
 
     def invalid(self, dotted: str, kind: str, value: Any) -> NoReturn:
         got = {bool: "a boolean", int: "a number", float: "a number", str: "a string"}.get(

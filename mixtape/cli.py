@@ -118,7 +118,7 @@ class _Command(TyperCommand):
                 if command in config.COMMANDS:
                     settings = files.settings(command, opts.get("target"))
                     ctx.meta[_SETTINGS] = settings
-                    ctx.default_map = {PARAMS[key]: s.value for key, s in settings.items()}
+                    ctx.default_map = {PARAMS[key]: s.arg for key, s in settings.items()}
         try:
             rest = super().parse_args(ctx, args)
         except BadParameter as exc:
@@ -384,7 +384,11 @@ def _from_files(ctx: typer.Context) -> None:
             used.setdefault(setting.file, []).append(key)
     if used:
         parts = (f"{config.shown(file)}: {', '.join(keys)}" for file, keys in used.items())
-        _notice(f"Settings from {'; '.join(parts)}")
+        message = f"Settings from {'; '.join(parts)}"
+        if _as_json:  # a script reads that a file changed the command, as `--http` would
+            _warn("config_settings", message)
+        else:
+            _notice(message)
 
 
 def _start(ctx: typer.Context, verbose: int, *, needs_gst: bool = True) -> int | None:
@@ -526,7 +530,9 @@ def run(
         except ImportError:
             _fail("--http needs the http extra", "missing_extra", _install("http"))
             return EXIT_USAGE
-    if assistant_model is not None and not _assistant_usable(http):
+    if assistant_model is not None and not _assistant_usable(
+        http, _option(ctx, "assistant_model", "--assistant")
+    ):
         return EXIT_USAGE
     player = _load_player(target, expose_all, expose or [], feature or [])
     if player is None:
@@ -561,20 +567,20 @@ def _install(extra: str) -> str:
     return f"uv pip install 'mixtape[{extra}]', or pip install 'mixtape[{extra}]'"
 
 
-def _assistant_usable(http: HttpAddress | None) -> bool:
+def _assistant_usable(http: HttpAddress | None, option: str = "--assistant") -> bool:
     """Whether `--assistant` can run with `--http`: on a loopback address, with its extra.
-    Prints why not."""
+    Prints why not, naming the option as `option`."""
     from .interfaces.http.security import is_loopback  # `run` has checked the http extra
 
     if http is None or not is_loopback(http.host):
         host = http.host if http is not None else None
-        message = f"--assistant needs --http on a loopback address, not {host}"
+        message = f"{option} needs --http on a loopback address, not {host}"
         _fail(message, "assistant_not_loopback", LOOPBACK)
         return False
     try:
         importlib.import_module("mixtape.interfaces.assistant")
     except ImportError:
-        _fail("--assistant needs the assistant extra", "missing_extra", _install("assistant"))
+        _fail(f"{option} needs the assistant extra", "missing_extra", _install("assistant"))
         return False
     return True
 
@@ -1024,7 +1030,7 @@ def _settings_of(
             found[key] = {"value": param.default, "source": "default"}
             continue
         try:
-            param.process_value(ctx, setting.value)
+            param.process_value(ctx, setting.arg)
         except BadParameter as exc:
             where = f"{setting.key!r} in {config.shown(setting.file)}"
             raise ConfigError(f"invalid value for {where}: {exc.message}") from None

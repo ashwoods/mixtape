@@ -137,6 +137,37 @@ If the address answers but is not mixtape's, the error is `did not answer as mix
 (`bad_response`): the port belongs to another server. The [client
 commands](cli.md#client) have the rest.
 
+## error: unknown key 'run.htp' in ./mixtape.toml: did you mean 'run.http'? { #config-unknown-key }
+
+A config file has a key that mixtape does not know, usually a typo, and the command exited 2, with
+the code `config_error`. The hint names the close key. A key can also be right for another
+command: `[inspect]` with `http` says `mixtape inspect has no --http`. Fix the key, or run
+`mixtape config` to see the file as mixtape reads it. [Config files](config.md#keys) lists the
+keys, and [Errors](config.md#errors) shows this one.
+
+## error: invalid value for 'run.http' in ./mixtape.toml: 'abc' is not [HOST:]PORT { #config-invalid-value }
+
+The value of a key is one that its option refuses, or of the wrong TOML type (`it is a string,
+not a number`). The message ends with the words of the option's own error, and the key and the
+file stand where the flag would. Change the value in the file, or give the flag, which wins over
+the file. `mixtape config` finds these errors too, without running anything.
+
+## error: 'run.assistant-key' cannot be set in ./mixtape.toml { #config-cannot-be-set }
+
+A file cannot set `json`, `events`, `verbose`, `config`, `no-config`, or a key with `key`,
+`token`, `secret` or `password` in its name, and the hint says what to do instead: pass the
+flag, or for an API key set `MIXTAPE_ASSISTANT_KEY` or the provider's own variable in the
+environment. [Config files](config.md#keys) has the reason.
+
+## error: no pipeline @tne in ./mixtape.toml: did you mean @tone? { #config-no-pipeline }
+
+`mixtape run @NAME` or `mixtape inspect @NAME` names a pipeline that no config file has, and exits
+2 with the code `bad_target`. Check the spelling against the `[pipelines.NAME]` tables, or run
+`mixtape config`, which lists the pipelines it found. Without any file, the message is `no
+pipeline @tne: no config file was found`: `mixtape config` shows where mixtape looks, and
+`--no-config` or `MIXTAPE_NO_CONFIG` turns the files off. [Named pipelines](config.md#pipelines)
+has the rest.
+
 ## mixtape run exits with status 124 { #timeout-124 }
 
 `mixtape run --timeout SECONDS` stopped the pipeline when the time was up, with an EOS as a first

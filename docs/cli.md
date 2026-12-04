@@ -6,6 +6,7 @@ the same commands, properties and control page that a [`Player`](library.md) you
 - `mixtape run` plays a pipeline until it ends,
 - `mixtape inspect` prints what a player exposes, without playing,
 - `mixtape perf compare` compares two [perf](perf.md) runs,
+- `mixtape config` shows the [config files](config.md) the commands read, and what they set,
 - `mixtape get`, `set`, `call` and `watch` [control a player](#client) that `run --http` serves,
   from another terminal or a script,
 - `--set` sets properties before playing, `--http` adds the [control page](http.md),
@@ -14,7 +15,9 @@ the same commands, properties and control page that a [`Player`](library.md) you
 - `--edits` [keeps the changes](#the-edits-option) you make while it runs, to make them again
   after a crash,
 - `--timeout` stops a run after a time, and `--json` and `--events jsonl` give a program
-  [output it can read](#script-it-json).
+  [output it can read](#script-it-json),
+- a [`mixtape.toml`](config.md) holds the options you would type on every run, and names
+  pipelines for `mixtape run @NAME`.
 
 The commands on these pages run from a checkout of mixtape, as [the first page](index.md#install)
 says. `python3 -m mixtape` does the same as `mixtape`, and `mixtape --version` prints the
@@ -28,6 +31,10 @@ Usage: mixtape [OPTIONS] COMMAND [ARGS]...
   Run GStreamer pipelines.
 
 Options:
+  --config FILE  read the settings of FILE only, not those of the mixtape.toml
+                 or pyproject.toml found from the current folder and of the
+                 user's file  [env var: MIXTAPE_CONFIG_FILE]
+  --no-config    read no config file  [env var: MIXTAPE_NO_CONFIG]
   -v, --verbose  log more: -v info, -vv debug
   --version      show the versions of mixtape, GStreamer, PyGObject and
                  Python, and exit
@@ -40,6 +47,7 @@ Commands:
   set      set properties of a player that `run --http` serves
   call     run a command of a player that `run --http` serves
   watch    print the events of a player that `run --http` serves
+  config   show the config files and the settings they give each command
   perf     work with what the perf feature measured
 ```
 
@@ -446,6 +454,17 @@ start, as after a crash. `FILE` is for one pipeline description: another one is 
 an example, what the file keeps and what does not come back, and the systemd and launchd files
 that restart `mixtape run` after a crash.
 
+## Defaults from a file: `mixtape config` { #config }
+
+A `mixtape.toml` in the project, or the user's `~/.config/mixtape/mixtape.toml`, gives the options
+of `run`, `inspect` and `perf compare` their defaults, and names pipelines that `mixtape run @NAME`
+plays. A flag wins over the file, and a command that took settings from one prints
+`Settings from ./mixtape.toml: target, http` on stderr. `mixtape config` lists the files it
+found and each setting with the file and key it comes from, and `--config FILE` and `--no-config`,
+before or after the command, choose the file or turn the files off. It exits 0, or 2 on a file
+that cannot be read or has a key or value it cannot have. [Config files](config.md) has the keys,
+the order in which they win, and what to check before you run in a repository you cloned.
+
 ## Script it: JSON { #script-it-json }
 
 A person reads `error: ` lines and notices. A script or an agent reads JSON. Two options of
@@ -836,6 +855,10 @@ Options:
   --threshold PERCENT  how much a value may grow, in percent of the base;
                        default 50
   --json               print the comparison and errors as JSON
+  --config FILE        read the settings of FILE only, not those of the
+                       mixtape.toml or pyproject.toml found from the current
+                       folder and of the user's file
+  --no-config          read no config file
   -v, --verbose        log more: -v info, -vv debug
   -h, --help           Show this message and exit.
 
@@ -870,7 +893,8 @@ Every error has a `code`, a stable name that a program matches on. It is the `co
 | `feature_error` | | a [feature](#features) that does not exist, or cannot be configured or enabled |
 | `model_error` | | the base of the errors of properties and commands (`unknown_name`, `invalid_value`, `feature_error`…): no error has it by itself today |
 | `usage` | | bad usage of the command line: a wrong option or value |
-| `bad_target` | | a target that cannot be loaded: a file or a class that does not exist or is not a player, or two folders `perf compare` cannot compare |
+| `bad_target` | | a target that cannot be loaded: a file or a class that does not exist or is not a player, a [`@NAME`](config.md#pipelines) that no config file has, or two folders `perf compare` cannot compare |
+| `config_error` | | a [config file](config.md#errors) that cannot be read, or has a key or a value it cannot have |
 | `missing_extra` | | `--http` or `watch` without the [`http` extra](http.md), or `--assistant` without the [`assistant` extra](assistant.md) |
 | `no_gstreamer` | | [PyGObject or GStreamer is missing](troubleshooting.md#mixtape-needs-pygobject) |
 | `address_in_use` | | the address of `--http` is [taken](troubleshooting.md#port-in-use) |
@@ -884,8 +908,9 @@ Every error has a `code`, a stable name that a program matches on. It is the `co
 | `timeout` | | the server of a client command did not answer within 30 s (and a command's `timeout` argument): it may still be doing it, and the `hint` of `get`, `set` and `call` says to read its values with `mixtape get` |
 
 A warning has a code too: `unauthenticated` is `--http` on an address other than loopback, which
-nobody has to authenticate to, and `model_deprecated` is an `--assistant` model that its
-provider [has retired or will retire](assistant.md#deprecated).
+nobody has to authenticate to, `model_deprecated` is an `--assistant` model that its
+provider [has retired or will retire](assistant.md#deprecated), and `config_ignored` is a
+`[tool.mixtape]` table that a `mixtape.toml` [in the same folder](config.md#where) hides.
 
 ## Exit status
 
@@ -893,7 +918,7 @@ provider [has retired or will retire](assistant.md#deprecated).
 |--------|---------------|-------------------|------------------------|
 | 0 | EOS, or after a first Ctrl-C | the model was printed | nothing got slower |
 | 1 | a pipeline error, `--http` cannot listen, or [PyGObject or GStreamer is missing](troubleshooting.md#mixtape-needs-pygobject) | [PyGObject or GStreamer is missing](troubleshooting.md#mixtape-needs-pygobject) | a regression |
-| 2 | bad usage, a target or feature that cannot be loaded, or a file of `--edits` that is refused | bad usage, or a target that cannot be loaded | a folder that cannot be compared, or bad usage |
+| 2 | bad usage, a target or feature that cannot be loaded, a file of `--edits` that is refused, or a [config file](config.md#errors) that is refused | bad usage, a target that cannot be loaded, or a config file that is refused | a folder that cannot be compared, bad usage, or a config file that is refused |
 | 124 | [`--timeout`](#timeout) stopped it | | |
 | 130 | a second Ctrl-C | Ctrl-C | Ctrl-C |
 

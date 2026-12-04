@@ -86,7 +86,7 @@ def test_found_from_a_subfolder_and_not_above_the_repository(
     monkeypatch.chdir(write(project / "a" / "b" / "x", "").parent)
     found = settings(capsys)
     assert found["files"] == [{"path": str(project / "mixtape.toml"), "scope": "project"}]
-    assert found["commands"]["run"]["http"]["value"] == "8047"
+    assert found["commands"]["run"]["http"]["value"] == 8047
     assert found["commands"]["run"]["http"]["key"] == "run.http"
 
 
@@ -94,7 +94,7 @@ def test_pyproject_table(project: Path, capsys: pytest.CaptureFixture[str]) -> N
     write(project / "pyproject.toml", "[project]\nname = 'x'\n[tool.mixtape.run]\ntimeout = 3")
     found = settings(capsys)
     assert found["files"] == [{"path": str(project / "pyproject.toml"), "scope": "project"}]
-    assert found["commands"]["run"]["timeout"]["value"] == "3"
+    assert found["commands"]["run"]["timeout"]["value"] == 3
 
 
 def test_a_pyproject_without_the_table_is_passed_over(
@@ -113,7 +113,7 @@ def test_mixtape_toml_wins_over_pyproject(
     write(project / "pyproject.toml", "[tool.mixtape.run]\ntimeout = 4")
     assert main(["config", "--json"]) == 0
     captured = capsys.readouterr()
-    assert json.loads(captured.out)["commands"]["run"]["timeout"]["value"] == "3"
+    assert json.loads(captured.out)["commands"]["run"]["timeout"]["value"] == 3
     warning = json.loads(captured.err)["warning"]
     assert warning == {
         "code": "config_ignored",
@@ -130,9 +130,70 @@ def test_the_project_file_wins_key_by_key_over_the_users(
     found = settings(capsys)
     assert [f["scope"] for f in found["files"]] == ["user", "project"]
     run = found["commands"]["run"]
-    assert (run["http"]["value"], run["http"]["file"]) == ("8048", str(project / "mixtape.toml"))
-    assert (run["timeout"]["value"], run["timeout"]["file"]) == ("9", str(user_file(project)))
+    assert (run["http"]["value"], run["http"]["file"]) == (8048, str(project / "mixtape.toml"))
+    assert (run["timeout"]["value"], run["timeout"]["file"]) == (9, str(user_file(project)))
     assert run["feature"]["value"] == ["perf"]
+
+
+def test_the_projects_top_level_keys_win_over_the_users_tables(
+    project: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write(user_file(project), "[run]\ntimeout = 60\nfeature = ['leaks']")
+    write(project / "mixtape.toml", "timeout = 1")
+    run = settings(capsys)["commands"]["run"]
+    assert (run["timeout"]["value"], run["timeout"]["key"]) == (1, "timeout")
+    assert run["feature"]["value"] == ["leaks"]
+
+
+def test_a_projects_pipeline_replaces_the_users_whole(
+    project: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write(
+        user_file(project),
+        "[pipelines.cam]\ntarget = 'v4l2src ! autovideosink'\nset = ['src.device=/dev/video2']\n"
+        "[pipelines.mine]\ntarget = 'fakesrc ! fakesink'",
+    )
+    write(project / "mixtape.toml", f"[pipelines.cam]\ntarget = '{QUICK}'")
+    pipelines = settings(capsys)["pipelines"]
+    assert list(pipelines["cam"]) == ["target"]
+    assert pipelines["cam"]["target"]["value"] == [QUICK]
+    assert pipelines["mine"]["target"]["file"] == str(user_file(project))
+
+
+def test_a_pyproject_that_is_not_mixtapes_is_passed_over(
+    project: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write(project / "pyproject.toml", "").write_bytes(b"name = '\xff mixtape'")
+    assert settings(capsys)["files"] == []
+    write(project / "pyproject.toml", "dependencies = ['mixtape'")  # not TOML
+    assert settings(capsys)["files"] == []
+    write(project / "pyproject.toml", "[tool]\nmixtape.run.timeout = 3")
+    assert settings(capsys)["commands"]["run"]["timeout"]["value"] == 3
+
+
+def test_a_file_that_cannot_be_read(project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    write(project / "mixtape.toml", "").write_bytes(b"timeout = '\xff'")
+    assert error(capsys, "run", QUICK)["message"].startswith("./mixtape.toml is not valid TOML")
+    (project / "mixtape.toml").unlink()
+    (project / "mixtape.toml").mkdir()  # a folder: passed over
+    assert settings(capsys)["files"] == []
+    assert error(capsys, "config", "--config", ".")["message"].startswith(
+        "the config file . does not exist"
+    )
+
+
+def test_a_project_file_of_another_user_is_ignored(
+    project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write(project / "mixtape.toml", "[run]\nhttp = '0.0.0.0:8047'")
+    monkeypatch.setattr("os.getuid", lambda: -1)
+    assert main(["config", "--json"]) == 0
+    captured = capsys.readouterr()
+    assert json.loads(captured.out)["files"] == []
+    assert json.loads(captured.err)["warning"] == {
+        "code": "config_ignored",
+        "message": "./mixtape.toml is ignored: another user owns it",
+    }
 
 
 def test_config_flags_and_variables(
@@ -141,13 +202,13 @@ def test_config_flags_and_variables(
     write(project / "mixtape.toml", "[run]\ntimeout = 3")
     other = write(project / "other.toml", "[run]\ntimeout = 4")
     timeout = lambda *args: settings(capsys, *args)["commands"]["run"]["timeout"]["value"]  # noqa: E731
-    assert timeout("--config", str(other)) == "4"
+    assert timeout("--config", str(other)) == 4
     assert timeout("--no-config") is None
     monkeypatch.setenv("MIXTAPE_CONFIG_FILE", str(other))
-    assert timeout() == "4"
+    assert timeout() == 4
     monkeypatch.setenv("MIXTAPE_NO_CONFIG", "1")
     assert timeout() is None  # it wins over MIXTAPE_CONFIG_FILE
-    assert timeout("--config", "mixtape.toml") == "3"  # a flag wins over the variables
+    assert timeout("--config", "mixtape.toml") == 3  # a flag wins over the variables
     assert main(["--config", "other.toml", "config", "--no-config"]) == 2
     assert "--config cannot be used with --no-config" in capsys.readouterr().err
 
@@ -186,6 +247,17 @@ def test_layers_and_flags(
     assert capsys.readouterr().err == ""  # nothing came from the file
 
 
+def test_a_script_reads_the_settings_of_a_file_too(
+    project: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write(project / "mixtape.toml", f'target = "{QUICK}"')
+    assert main(["inspect", "--json"]) == 0
+    assert json.loads(capsys.readouterr().err)["warning"] == {
+        "code": "config_settings",
+        "message": "Settings from ./mixtape.toml: target",
+    }
+
+
 def test_inspect_a_named_pipeline(project: Path, capsys: pytest.CaptureFixture[str]) -> None:
     write(project / "mixtape.toml", f'[pipelines.quick]\ntarget = "{QUICK}"\nexpose-all = true')
     assert main(["inspect", "@quick"]) == 0
@@ -208,6 +280,10 @@ def test_paths_are_relative_to_the_file(
     assert played[-1]["edits"] == Path("../e.json")
     found = settings(capsys)["commands"]["run"]
     assert found["target"]["value"] == ["../players/mine.py:Mine"]
+    write(user_file(project), "[run]\nedits = 'e.json'")  # not above the current folder
+    (project / "mixtape.toml").unlink()
+    found = settings(capsys)["commands"]["run"]
+    assert found["edits"]["value"] == str(user_file(project).parent / "e.json")
 
 
 def test_a_help_works_with_a_broken_file(project: Path, capsys: pytest.CaptureFixture[str]) -> None:

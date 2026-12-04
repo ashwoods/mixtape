@@ -5,6 +5,11 @@ from tests.doc_samples import Sample, not_run, output, prints, run
 PAGE = "index.md"
 
 SAMPLES: list[Sample] = [
+    not_run(PAGE, "installer", "install.sh | sh", "installs uv and mixtape on this machine"),
+    not_run(PAGE, "installer-extras", "| env MIXTAPE_EXTRAS=", "installs uv and mixtape"),
+    not_run(PAGE, "uninstall", "^uv tool uninstall", "removes mixtape from this machine"),
+    not_run(PAGE, "installer-read", "install.sh | less", "needs a terminal and the network"),
+    not_run(PAGE, "installer-verify", "^gh release download", "needs a release and the network"),
     not_run(PAGE, "brew", "brew install gstreamer", "installs system packages"),
     not_run(PAGE, "apt", "sudo apt install python3-gi", "installs system packages"),
     run(PAGE, "gi", "python3 -c 'import gi; gi.require_version("),

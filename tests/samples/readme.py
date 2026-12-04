@@ -5,6 +5,11 @@ from tests.doc_samples import RUST_TRACERS, Sample, not_run, output, run
 PAGE = "README.md"
 
 SAMPLES: list[Sample] = [
+    not_run(PAGE, "installer", "install.sh | sh", "installs uv and mixtape on this machine"),
+    not_run(PAGE, "installer-extras", "| env MIXTAPE_EXTRAS=", "installs uv and mixtape"),
+    not_run(PAGE, "uninstall", "^uv tool uninstall", "removes mixtape from this machine"),
+    not_run(PAGE, "installer-read", "install.sh | less", "needs a terminal and the network"),
+    not_run(PAGE, "installer-verify", "^gh release download", "needs a release and the network"),
     not_run(PAGE, "brew", "^brew install gstreamer", "installs system packages"),
     not_run(PAGE, "apt", "^sudo apt install python3-gi", "installs system packages"),
     not_run(PAGE, "pip", "^python3 -m venv", "creates a venv and installs packages"),

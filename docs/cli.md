@@ -910,7 +910,10 @@ Every error has a `code`, a stable name that a program matches on. It is the `co
 A warning has a code too: `unauthenticated` is `--http` on an address other than loopback, which
 nobody has to authenticate to, `model_deprecated` is an `--assistant` model that its
 provider [has retired or will retire](assistant.md#deprecated), and `config_ignored` is a
-`[tool.mixtape]` table that a `mixtape.toml` [in the same folder](config.md#where) hides.
+`[tool.mixtape]` table that a `mixtape.toml` [in the same folder](config.md#where) hides, or a
+project file that another user owns, and
+`config_settings` is the line `Settings from ./mixtape.toml: …` that a command prints when a file
+changed it.
 
 ## Exit status
 

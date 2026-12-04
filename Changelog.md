@@ -114,7 +114,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   options' long names and `target`, at the top of the file or in `[run]`, `[inspect]` and
   `[perf.compare]`. A flag beats a file, and replaces a list of it. A command that took
   settings from a file prints `Settings from ./mixtape.toml: target, http` on stderr, and an
-  error in a file names the file and the key (`config_error`, exit status 2). A file cannot set
+  error in a file names the file and the key (`config_error`, exit status 2); with `--json`
+  the line is a `config_settings` warning. A file cannot set
   `json`, `events`, `verbose` or a key that looks like a secret. See [Config files](config.md).
 - Named pipelines: `[pipelines.NAME]` in a config file, run with `mixtape run @NAME` and
   `mixtape inspect @NAME`; a file whose `target` is `"@NAME"` makes it the default. An unknown
@@ -125,7 +126,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--config FILE` and `--no-config`, before or after the command, and the variables
   `MIXTAPE_CONFIG_FILE` and `MIXTAPE_NO_CONFIG`, choose the config file or turn the files off.
   When a folder has a `mixtape.toml` and a `[tool.mixtape]` table, the table is ignored, with a
-  warning (`config_ignored`).
+  warning (`config_ignored`), as is a project file that another user owns.
 
 ### Changed
 - The docs and `--help` name `anthropic:claude-sonnet-5-5` and `openai:gpt-6.2-sol`, not

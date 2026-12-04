@@ -1,0 +1,30 @@
+# The settings of mixtape for this folder and below. `mixtape config` lists them.
+# Run the commands from this folder: `cd examples/config`.
+
+# What `mixtape run` and `mixtape inspect` take without a TARGET. A path here is
+# relative to this file, not to the folder mixtape runs from.
+target = "../demo.py:Demo"
+
+# Stop a run after 5 seconds, as `--timeout 5` does. `mixtape inspect` has no
+# --timeout, so it ignores this key.
+timeout = 5
+
+[run]
+# Properties to set before playing, as `--set` does. A list, even for one.
+set = ["gain=0.5"]
+
+[inspect]
+# `mixtape inspect` shows every element, not only the named ones.
+expose-all = true
+
+[perf.compare]
+# How much a value may grow, in percent, before `mixtape perf compare` calls it a regression.
+threshold = 25
+
+# A pipeline with a name: `mixtape run @tone`. It needs its own `target`, and its keys win
+# over the ones above. It has its own `set` because it would take the one of [run], and
+# this pipeline has no `gain`.
+[pipelines.tone]
+target = "audiotestsrc is-live=true name=src ! fakesink"
+set = ["src.freq=880"]
+timeout = 1

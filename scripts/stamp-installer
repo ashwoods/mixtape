@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Write docs/install.sh to OUT with VERSION in place of `latest`, so the script installs exactly
+# that release. Release.yml attests and attaches the result; the docs site serves the same file.
+# It fails unless the line to stamp is there exactly once.
+#
+#   scripts/stamp-installer 0.9.0 /tmp/install.sh
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+if [[ $# -ne 2 ]]; then
+  echo "usage: scripts/stamp-installer VERSION OUT" >&2
+  exit 2
+fi
+version="$1"
+out="$2"
+if [[ ! "$version" =~ ^[0-9A-Za-z][0-9A-Za-z.+!_-]*$ ]]; then
+  echo "stamp-installer: '$version' is not a version" >&2
+  exit 2
+fi
+
+from='version="${MIXTAPE_VERSION:-latest}"'
+to='version="${MIXTAPE_VERSION:-'"$version"'}"'
+
+script="$(<docs/install.sh)"
+stripped="${script//"$from"/}"
+# each occurrence removes ${#from} characters
+if (( (${#script} - ${#stripped}) != ${#from} )); then
+  echo "stamp-installer: expected exactly one '$from' in docs/install.sh" >&2
+  exit 1
+fi
+
+mkdir -p "$(dirname "$out")"
+printf '%s\n' "${script//"$from"/"$to"}" >"$out"

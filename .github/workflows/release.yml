@@ -2,7 +2,8 @@ name: Release
 
 # Publishing a GitHub release runs CI on its tag, then builds the wheel and sdist, attests their
 # provenance (`gh attestation verify <file> --repo ashwoods/mixtape`), attaches them and
-# uploads them to PyPI. The same for mixtape-sink, whose wheels (one per platform) and sdist
+# uploads them to PyPI. The curl installer, stamped with the version, is attested and attached
+# too, but not uploaded to PyPI. The same for mixtape-sink, whose wheels (one per platform) and sdist
 # upload after mixtape's.
 on:
   release:
@@ -44,12 +45,19 @@ jobs:
       - name: Build
         run: uv build
 
+      # The curl installer, with this release's version in it. Not in dist/: that goes to PyPI.
+      # The docs site serves this very file (docs.yml).
+      - name: Stamp the installer
+        run: scripts/stamp-installer "$GITHUB_REF_NAME" installer/install.sh
+
       - uses: actions/attest@v4
         with:
-          subject-path: dist/*
+          subject-path: |
+            dist/*
+            installer/install.sh
 
       - name: Attach to the release
-        run: gh release upload "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY"
+        run: gh release upload "$GITHUB_REF_NAME" dist/* installer/install.sh --repo "$GITHUB_REPOSITORY"
         env:
           GH_TOKEN: ${{ github.token }}
 

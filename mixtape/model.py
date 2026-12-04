@@ -109,10 +109,20 @@ def _literal(nicks: tuple[str, ...]) -> Any:
 
 
 def _members(gclass: Any, values: str) -> Iterable[Any]:
-    """The members of a GEnum or GFlags class. PyGObject 3.50 made them Python enums and
-    deprecated their `values` dict (`__enum_values__`, `__flags_values__`); 3.48, which
-    Ubuntu 24.04 ships, has only that dict."""
+    """The members of a GEnum or GFlags class. Newer PyGObject (3.58, Homebrew's) makes them
+    Python enums and deprecates their `values` dict (`__enum_values__`, `__flags_values__`);
+    3.48, which Ubuntu 24.04 ships, and 3.50, which GStreamer's PyPI wheels bundle, have only
+    that dict."""
     return gclass if isinstance(gclass, enum.EnumType) else getattr(gclass, values).values()
+
+
+def _python_class(gclass: Any, gtype: Any) -> Any:
+    """The Python class of a ParamSpec's `enum_class` or `flags_class`. The PyGObject that
+    GStreamer's PyPI wheels bundle (3.50) gives the C struct (`GObject.EnumClass`) instead."""
+    if isinstance(gclass, type):
+        return gclass
+    GObject.Value().init(gtype)  # makes its Python class, which a plugin's enum lacks
+    return gtype.pytype
 
 
 def _make_codec(ps: Any) -> Codec | None:
@@ -129,7 +139,8 @@ def _make_codec(ps: Any) -> Codec | None:
     if vt == GObject.TYPE_STRING:
         return Codec(_adapter(str | None), same, same, ps.default_value)
     if GObject.type_is_a(vt, GObject.TYPE_ENUM):
-        enum_class = ps.enum_class  # kept alive by `nick`: PyGObject drops unreferenced ones
+        # kept alive by `nick`: PyGObject drops unreferenced ones
+        enum_class = _python_class(ps.enum_class, vt)
         nicks = tuple(member.value_nick for member in _members(enum_class, "__enum_values__"))
 
         def nick(value: Any) -> str:
@@ -137,7 +148,8 @@ def _make_codec(ps: Any) -> Codec | None:
 
         return Codec(_adapter(_literal(nicks)), nick, same, nick(ps.default_value))
     if GObject.type_is_a(vt, GObject.TYPE_FLAGS):
-        flags_class = ps.flags_class  # kept alive by `combine`: PyGObject drops unreferenced ones
+        # kept alive by `combine`: PyGObject drops unreferenced ones
+        flags_class = _python_class(ps.flags_class, vt)
         zero = flags_class(0).value_nicks  # the "none" every value lists
         bits: dict[str, int] = {}
         for member in _members(flags_class, "__flags_values__"):

@@ -4,6 +4,10 @@ import GStreamer, which `Player` does."""
 import importlib
 from typing import TYPE_CHECKING, Any
 
+from . import _gstwheels
+
+_gstwheels.repair()  # before any module of mixtape imports gi
+
 if TYPE_CHECKING:
     from .features import Feature
     from .model import command, prop

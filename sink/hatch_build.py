@@ -16,8 +16,8 @@ from typing import Any
 
 from hatchling.builders.hooks.plugin.interface import BuildHookInterface
 
-# The oldest macOS the wheel claims, and the target cargo links for; Homebrew's GStreamer is
-# newer, which the linker accepts.
+# The oldest macOS the wheel claims, and the target cargo links for. The release links GStreamer's
+# PyPI wheels (macOS 10.13); Homebrew's GStreamer is newer, which the linker accepts.
 MACOS_DEPLOYMENT_TARGET = "11.0"
 
 

@@ -106,10 +106,18 @@ jobs:
           test "$(uv version --project sink --short)" = "$GITHUB_REF_NAME"
           grep -qF "\"mixtape-sink==$GITHUB_REF_NAME\"" pyproject.toml
 
+      # macOS: GStreamer's PyPI wheels, which the `gst` extra installs, and pkg-config files for
+      # them. The plugin links their libraries by @rpath, so it loads those of `mixtape[gst]` or
+      # else Homebrew's (sink/build.rs).
       - name: Install the GStreamer development files
         run: |
           if [[ "$RUNNER_OS" = macOS ]]; then
-            brew install gstreamer pkgconf
+            # the locked wheels, in a venv of their own
+            UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/gst" uv sync --locked --extra gst --no-dev \
+              --python 3.13
+            echo "PKG_CONFIG_LIBDIR=$RUNNER_TEMP/pkgconfig" >> "$GITHUB_ENV"
+            echo "PKG_CONFIG_PATH=" >> "$GITHUB_ENV"
+            scripts/gst-wheels-pkgconfig "$RUNNER_TEMP/gst/bin/python" "$RUNNER_TEMP/pkgconfig"
           else
             # patchelf is for auditwheel
             scripts/apt-install libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev patchelf
@@ -131,10 +139,14 @@ jobs:
             --exclude 'libgobject*' --exclude 'libgio*' --exclude 'libgmodule*' \
             --wheel-dir dist wheelhouse/*.whl
 
-      # macOS: the wheel as built, which links Homebrew's GStreamer
+      # macOS: the wheel as built, which links GStreamer by @rpath
       - name: Keep the wheel
         if: runner.os == 'macOS'
-        run: mkdir dist && cp wheelhouse/*.whl dist/
+        run: |
+          unzip -o -q wheelhouse/*.whl -d "$RUNNER_TEMP/wheel"
+          otool -L "$RUNNER_TEMP"/wheel/mixtape_sink/libgstmixtape.dylib \
+            | grep -qF '@rpath/libgstreamer-1.0.0.dylib'
+          mkdir dist && cp wheelhouse/*.whl dist/
 
       - name: Check the wheel
         run: |

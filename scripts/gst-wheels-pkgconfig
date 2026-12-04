@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Write pkg-config files for the GStreamer of GStreamer's PyPI wheels (`mixtape[gst]`, macOS)
+# into DIR and print the folder of its libraries. The wheels have no development files, and
+# cargo's -sys crates need only a version and the flags to link with, so these say no more:
+# with PKG_CONFIG_LIBDIR=DIR, sink/ (mixtapesink) builds against the wheels. PYTHON is a Python
+# that has them installed.
+#
+#   scripts/gst-wheels-pkgconfig PYTHON DIR
+set -euo pipefail
+python="$1"
+dir="$2"
+mkdir -p "$dir"
+"$python" - "$dir" <<'EOF'
+import importlib.metadata
+import sys
+from pathlib import Path
+
+import gstreamer_libs
+from gi.repository import GLib
+
+lib = Path(gstreamer_libs.__file__).parent / "lib"
+gst = importlib.metadata.version("gstreamer-libs")  # the wheels' version is GStreamer's
+glib = f"{GLib.MAJOR_VERSION}.{GLib.MINOR_VERSION}.{GLib.MICRO_VERSION}"
+# Every module a -sys crate of sink/Cargo.lock asks for, its library and its version
+modules = {
+    "glib-2.0": ("glib-2.0", glib),
+    "gobject-2.0": ("gobject-2.0", glib),
+    "gio-2.0": ("gio-2.0", glib),
+    "gstreamer-1.0": ("gstreamer-1.0", gst),
+    "gstreamer-base-1.0": ("gstbase-1.0", gst),
+    "gstreamer-app-1.0": ("gstapp-1.0", gst),
+    "gstreamer-video-1.0": ("gstvideo-1.0", gst),
+}
+for name, (library, version) in modules.items():
+    (Path(sys.argv[1]) / f"{name}.pc").write_text(
+        f"Name: {name}\nDescription: {name} of GStreamer's PyPI wheels\nVersion: {version}\n"
+        f"Libs: -L{lib} -l{library}\nCflags:\n"
+    )
+print(lib)
+EOF

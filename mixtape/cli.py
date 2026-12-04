@@ -57,7 +57,8 @@ EXIT_INTERRUPTED = 130
 HTTP_HOST = "127.0.0.1"
 THRESHOLD_PERCENT = 50  # `perf.compare.THRESHOLD` as percent: a test keeps them in step
 NO_GST = (
-    "error: mixtape needs PyGObject and GStreamer 1.0 from the system Python: "
+    "error: mixtape needs PyGObject and GStreamer 1.0, from the system Python or on macOS from "
+    "mixtape[gst]: "
     "see https://shashi.to/mixtape/troubleshooting/"
 )
 INSPECT_HINT = "mixtape inspect TARGET lists them"

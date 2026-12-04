@@ -6,7 +6,8 @@ readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Ashley Camba Garrido", email = "ashwoods@gmail.com" }]
-# PyGObject (`gi`) and GStreamer come from the system (Homebrew or apt), see README.
+# PyGObject (`gi`) and GStreamer come from the system (Homebrew or apt), or on macOS from the
+# `gst` extra, see README.
 requires-python = ">=3.12"
 dependencies = [
     "pydantic>=2.11",  # serialize_by_alias
@@ -51,6 +52,10 @@ assistant = [
 # `mixtapesink`, a GStreamer element written in Rust (sink/): a separate package with a wheel per
 # platform, so mixtape itself stays pure Python. Its version is mixtape's, always.
 sink = ["mixtape-sink==0.9.1.dev0"]
+# GStreamer, PyGObject and the plugins from GStreamer's own wheels on PyPI, on macOS only (they
+# have none for Linux): about 320 MB to download, 1 GB installed. `cli` has gst-inspect-1.0 and
+# `gpl-restricted` has x264enc, which perf records with. mixtape/_gstwheels.py works around them.
+gst = ["gstreamer-meta[cli,gpl-restricted]>=1.28.9; sys_platform == 'darwin'"]
 
 [project.scripts]
 mixtape = "mixtape.cli:main"

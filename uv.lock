@@ -385,6 +385,102 @@ wheels = [
 ]
 
 [[package]]
+name = "gstreamer-cli"
+version = "1.28.9"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "gstreamer-libs" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/0e/cf/9ed0155192985cd5c038c8b704c222048b0b56ac6968368751ca725da55f/gstreamer_cli-1.28.9-cp39-abi3-macosx_10_13_universal2.whl", hash = "sha256:4c8bcfe6cd48375135644f6ad52a0ad43a35f5ab0bb649dbd7288176522164f8", size = 15777714, upload-time = "2026-11-09T03:03:20.152Z" },
+]
+
+[[package]]
+name = "gstreamer-ext-runtime"
+version = "1.28.9"
+source = { registry = "https://pypi.org/simple" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/59/4f/fba6a86730eff326e8f5c84d99a56b2b5640632069898840dc3064697ba7/gstreamer_ext_runtime-1.28.9-cp39-abi3-macosx_10_13_universal2.whl", hash = "sha256:9729715c7295434f01d47da9af423b2177957767e34275ef3b41f81666bd24c3", size = 2375, upload-time = "2026-11-09T03:03:32.918Z" },
+]
+
+[[package]]
+name = "gstreamer-libs"
+version = "1.28.9"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "gstreamer-ext-runtime" },
+    { name = "setuptools" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/0a/3d/c77ad59f2fc7703d470ca201d87dfa28544fcb0cb8e878bc485e6689ccc3/gstreamer_libs-1.28.9-cp39-abi3-macosx_10_13_universal2.whl", hash = "sha256:95e7028e8e8a9f2974ac2fb41f3ff04d7608d2333915192b325ac2264aaa08f8", size = 96281967, upload-time = "2026-11-09T03:03:51.406Z" },
+]
+
+[[package]]
+name = "gstreamer-meta"
+version = "1.28.9"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "gstreamer-libs" },
+    { name = "gstreamer-plugins" },
+    { name = "gstreamer-python" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/a9/98/ac62fe943a10b531f158f814e2d795324ee99405a7d2b73c2f5d2f10d9e5/gstreamer_meta-1.28.9-py3-none-any.whl", hash = "sha256:ee9c691805ab2bfcbd771aff401e35090836e539a53b9a36e78ecd9ee68ec0ea", size = 2515, upload-time = "2026-11-09T03:05:48.079Z" },
+]
+
+[package.optional-dependencies]
+cli = [
+    { name = "gstreamer-cli" },
+]
+gpl-restricted = [
+    { name = "gstreamer-plugins-gpl-restricted" },
+]
+
+[[package]]
+name = "gstreamer-plugins"
+version = "1.28.9"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "gstreamer-plugins-libs" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/8b/4d/4f2eaf7a516c10bce56d6eeb60e6ac28e06630eda73a50d403df6986ed42/gstreamer_plugins-1.28.9-cp39-abi3-macosx_10_13_universal2.whl", hash = "sha256:6efbb36d19ed14fd15bff983c30d631013b7a373f28a9792290f72e016ce890f", size = 108450853, upload-time = "2026-11-09T03:04:06.639Z" },
+]
+
+[[package]]
+name = "gstreamer-plugins-gpl-restricted"
+version = "1.28.9"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "gstreamer-plugins-libs" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/13/a1/841de4196edf937a5e5a4dcb382e6f0d857acf0c5a2c797720cc36faa1be/gstreamer_plugins_gpl_restricted-1.28.9-cp39-abi3-macosx_10_13_universal2.whl", hash = "sha256:863393bd0ac70c621b8f0167a07b3fd87c7eba5dd53eed0e5d174f5fc5e04124", size = 13454322, upload-time = "2026-11-09T03:04:17.309Z" },
+]
+
+[[package]]
+name = "gstreamer-plugins-libs"
+version = "1.28.9"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "gstreamer-libs" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/f5/d4/f012a4d992954e3771eb7557d95e3d6b3c23cc05d926d60bd782f399a0c3/gstreamer_plugins_libs-1.28.9-cp39-abi3-macosx_10_13_universal2.whl", hash = "sha256:13c9a67983cd32fa183c82395241fc6c002b51cdf38760be9bcac4e9ad187dc0", size = 83546462, upload-time = "2026-11-09T03:04:29.977Z" },
+]
+
+[[package]]
+name = "gstreamer-python"
+version = "1.28.9"
+source = { registry = "https://pypi.org/simple" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/58/77/524f923dc2add220b789c7c57d077522a99f355dc339405593bc70638646/gstreamer_python-1.28.9-cp312-cp312-macosx_10_13_universal2.whl", hash = "sha256:bde1711c1666ac1444e246efaae969b2328094ccd067c10b6a713884dcebf697", size = 1196711, upload-time = "2026-11-09T03:05:54.237Z" },
+    { url = "https://files.pythonhosted.org/packages/e5/9b/9f163841f96095686085be71b9146ac94f9b2ebd8b58d3cfdf33dcd33182/gstreamer_python-1.28.9-cp313-cp313-macosx_10_13_universal2.whl", hash = "sha256:29e60b65dc2a1838ea855fd83106fe4f300e82ce88bb0da44f544391b4f974bc", size = 1205514, upload-time = "2026-11-09T03:05:57.109Z" },
+    { url = "https://files.pythonhosted.org/packages/5d/66/495b48d1a35c1cdf6568a4a07235806760f62891ca7d7b931e8f3519353b/gstreamer_python-1.28.9-cp314-cp314-macosx_10_15_universal2.whl", hash = "sha256:b009c8041d061e8029b230c6b5240b7ae39f1f5722cc195a073e7fcd032a4f4f", size = 1205553, upload-time = "2026-11-09T03:06:00.408Z" },
+    { url = "https://files.pythonhosted.org/packages/0e/29/18d5a61c02b4a095e33eab50dec165a6773e6094cf9e8761b4e5d12372f2/gstreamer_python-1.28.9-cp315-cp315-macosx_10_15_universal2.whl", hash = "sha256:a3fb38bd04ebf5cdf3c703af1698897c34336a1965ad75311ef3c5df443499b2", size = 1205647, upload-time = "2026-11-09T03:06:03.212Z" },
+]
+
+[[package]]
 name = "h11"
 version = "0.16.0"
 source = { registry = "https://pypi.org/simple" }
@@ -903,6 +999,9 @@ assistant = [
     { name = "uvicorn" },
     { name = "websockets" },
 ]
+gst = [
+    { name = "gstreamer-meta", extra = ["cli", "gpl-restricted"], marker = "sys_platform == 'darwin'" },
+]
 http = [
     { name = "fastapi" },
     { name = "uvicorn" },
@@ -936,6 +1035,7 @@ docs = [
 [package.metadata]
 requires-dist = [
     { name = "fastapi", marker = "extra == 'http'", specifier = ">=0.115" },
+    { name = "gstreamer-meta", extras = ["cli", "gpl-restricted"], marker = "sys_platform == 'darwin' and extra == 'gst'", specifier = ">=1.28.9" },
     { name = "mixtape", extras = ["http"], marker = "extra == 'assistant'" },
     { name = "mixtape-sink", marker = "extra == 'sink'", directory = "sink" },
     { name = "pydantic", specifier = ">=2.11" },
@@ -944,7 +1044,7 @@ requires-dist = [
     { name = "uvicorn", marker = "extra == 'http'", specifier = ">=0.29" },
     { name = "websockets", marker = "extra == 'http'", specifier = ">=13" },
 ]
-provides-extras = ["http", "assistant", "sink"]
+provides-extras = ["http", "assistant", "sink", "gst"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -1724,6 +1824,15 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/2c/a5/2e136dede2a88aaaf54498bbbdc81bc810f788ef6ef01efb97037d73cd1d/ruff-0.17.5-py3-none-win32.whl", hash = "sha256:e1546609b2ad73f1d6c5c076881b788672b7b3cc3283981182cbdbb6524ed88a", size = 9929908, upload-time = "2026-11-12T17:54:47.067Z" },
     { url = "https://files.pythonhosted.org/packages/ec/8c/e4db9ae1e0ee233c04df007ab6d0d42f799ae9abd95d352b6092ee7bc4bf/ruff-0.17.5-py3-none-win_amd64.whl", hash = "sha256:aa415d57c244299279901d776607fee3df7831c2a7435433fbfacde8632c6550", size = 10275454, upload-time = "2026-11-12T17:54:49.401Z" },
     { url = "https://files.pythonhosted.org/packages/e6/65/a1648bc1550e7683bf7bf1e2ce2485c9f8535cbca6cca9ec7b73cc12fb8e/ruff-0.17.5-py3-none-win_arm64.whl", hash = "sha256:64a6fd668a336df959c522991de33e9e3c8be463afc0c9ac8f029f9d19ef756e", size = 9849020, upload-time = "2026-11-12T17:54:52.055Z" },
+]
+
+[[package]]
+name = "setuptools"
+version = "84.2.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/70/b3/c19426f783614d625699a4b247faf628ea9ab1db228674491767b417f9e1/setuptools-84.2.1.tar.gz", hash = "sha256:3ff8b3b5492a0aa66960f4419365a86b84e013070d4313e4d4a6894f5d64d6bc", size = 1230289, upload-time = "2026-10-20T19:01:37.742Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ef/55/6dc6d6bb953bdfc52519a0059592c52b6e3b8ad51cf8256dffceb55b0610/setuptools-84.2.1-py3-none-any.whl", hash = "sha256:ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2", size = 876263, upload-time = "2026-10-20T19:01:35.678Z" },
 ]
 
 [[package]]

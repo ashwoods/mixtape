@@ -602,7 +602,8 @@ def test_without_pygobject_a_command_that_needs_it_says_so(how: str, command: st
     assert done.returncode == 1
     assert done.stdout == ""
     assert done.stderr == (
-        "error: mixtape needs PyGObject and GStreamer 1.0 from the system Python: "
+        "error: mixtape needs PyGObject and GStreamer 1.0, from the system Python or on macOS from "
+        "mixtape[gst]: "
         "see https://shashi.to/mixtape/troubleshooting/\n"
     )
 

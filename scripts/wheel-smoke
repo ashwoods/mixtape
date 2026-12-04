@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Build the wheel and try it the way a user gets it: installed into a new venv, away from the
-# checkout, on the Python that has gi and GStreamer (MIXTAPE_PYTHON, python3 by default).
+# checkout, on the Python that has gi and GStreamer (MIXTAPE_PYTHON, python3 by default). With
+# MIXTAPE_GST=wheels, as `mixtape[gst]` on uv's own Python instead (macOS).
 #
 #   scripts/wheel-smoke
 set -euo pipefail
@@ -9,9 +10,16 @@ python="${MIXTAPE_PYTHON:-python3}"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
+version="$(uv version --short)"
 uv build --quiet --wheel --out-dir "$tmp/dist"
-uv venv --quiet --system-site-packages --python "$python" "$tmp/venv"
-uv pip install --quiet --python "$tmp/venv/bin/python" "$tmp"/dist/*.whl
+if [[ "${MIXTAPE_GST:-}" = wheels ]]; then
+  uv venv --quiet ${MIXTAPE_PYTHON:+--python "$MIXTAPE_PYTHON"} "$tmp/venv"
+  requirement="mixtape[gst]==$version"
+else
+  uv venv --quiet --system-site-packages --python "$python" "$tmp/venv"
+  requirement="mixtape==$version"
+fi
+uv pip install --quiet --python "$tmp/venv/bin/python" --find-links "$tmp/dist" "$requirement"
 
 cd "$tmp"
 venv/bin/python - <<'EOF'

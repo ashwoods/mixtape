@@ -21,6 +21,10 @@
 # built on the Python that has them, with its site-packages visible.
 # Set MIXTAPE_PYTHON to pick that interpreter yourself; the venv goes to
 # UV_PROJECT_ENVIRONMENT when set (Docker), .venv otherwise.
+#
+# MIXTAPE_GST=wheels (macOS) takes GStreamer and PyGObject from GStreamer's PyPI wheels instead,
+# the `gst` extra: the venv is uv's own Python with no system site-packages, and sink/ builds
+# against the wheels (scripts/gst-wheels-pkgconfig) in sink/target/wheels.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -83,7 +87,16 @@ has_gst() {
   "$1" -c 'import gi; gi.require_version("Gst", "1.0"); from gi.repository import Gst' 2>/dev/null
 }
 
-if [[ ! -x "$venv/bin/python" ]] || ! has_gst "$venv/bin/python"; then
+wheels=0
+[[ "${MIXTAPE_GST:-}" = wheels ]] && wheels=1
+sync=(uv sync --locked)
+if (( wheels )); then
+  sync+=(--extra gst)
+  # A venv that sees the system's site-packages would mix two GStreamers and two PyGObjects
+  if [[ ! -x "$venv/bin/python" ]] || grep -q '^include-system-site-packages = true' "$venv/pyvenv.cfg"; then
+    uv venv --clear ${MIXTAPE_PYTHON:+--python "$MIXTAPE_PYTHON"} "$venv"
+  fi
+elif [[ ! -x "$venv/bin/python" ]] || ! has_gst "$venv/bin/python"; then
   python=""
   brew_python=""
   if command -v brew >/dev/null; then
@@ -107,10 +120,18 @@ fi
 # Pin uv to the venv's Python, so a UV_PYTHON or global `uv python pin`
 # cannot make `uv sync` replace the venv with one that has no gi.
 export UV_PYTHON="$venv/bin/python"
-uv sync --locked
+"${sync[@]}"
 if ! has_gst "$venv/bin/python"; then
   echo "uv sync replaced $venv with a Python that has no gi; remove it and run again." >&2
   exit 1
+fi
+if (( wheels )) && has_cargo; then
+  # sink/ links the wheels' libraries, which it finds at run time by this rpath; its own build
+  # folder, so that a build against Homebrew's GStreamer in sink/target stays as it was.
+  export CARGO_TARGET_DIR="$PWD/sink/target/wheels"
+  export PKG_CONFIG_LIBDIR="$CARGO_TARGET_DIR/pkgconfig" PKG_CONFIG_PATH=""
+  libs="$(scripts/gst-wheels-pkgconfig "$venv/bin/python" "$PKG_CONFIG_LIBDIR")"
+  export RUSTFLAGS="-C link-arg=-Wl,-rpath,$libs"
 fi
 if (( lint )); then
   uv run --no-sync ruff check
@@ -136,7 +157,14 @@ if (( tests || docs )); then
     plugins="$(scripts/build-sink)"
     export GST_PLUGIN_PATH="$plugins${GST_PLUGIN_PATH:+:$GST_PLUGIN_PATH}"
     if (( tests )); then
-      (cd sink && cargo test) || status=$?
+      gst_env=()
+      # The wheels' GStreamer finds its plugins by the variables their .pth sets in a Python. A
+      # registry of its own: one without mixtapesink's folder would be rewritten by pytest's.
+      (( wheels )) && gst_env=("$venv/bin/python" -c '
+import os, sys
+os.environ["GST_REGISTRY_1_0"] = sys.argv[1]
+os.execvp(sys.argv[2], sys.argv[2:])' "$CARGO_TARGET_DIR/registry.bin")
+      (cd sink && ${gst_env[@]+"${gst_env[@]}"} cargo test) || status=$?
     fi
   fi
   # loadgroup: the tests of one xdist_group (the x264 encodes) run one after another

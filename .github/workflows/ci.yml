@@ -171,3 +171,44 @@ jobs:
       - name: The sink's wheel, installed
         timeout-minutes: 10
         run: MIXTAPE_PYTHON="$(brew --prefix)/bin/python3" scripts/sink-wheel-smoke
+
+  # `mixtape[gst]`: GStreamer and PyGObject from GStreamer's PyPI wheels, on uv's own Python, with
+  # no Homebrew GStreamer (the runner has none). Their PyGObject is older than Homebrew's.
+  macos-wheels:
+    name: macOS (uv wheels)
+    runs-on: macos-15
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
+
+      - name: Cache cargo and the sink's build
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            sink/target
+          key: sink-wheels-${{ runner.os }}-${{ hashFiles('sink/Cargo.lock', 'uv.lock') }}
+
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          version: "0.13.7"
+
+      - name: ruff, mypy, cargo, pytest
+        timeout-minutes: 30
+        run: scripts/check
+        env:
+          MIXTAPE_GST: wheels
+          MIXTAPE_PYTHON: "3.13"
+          MIXTAPE_REQUIRE_ALL: "1"
+
+      - name: The wheel, installed
+        timeout-minutes: 5
+        run: MIXTAPE_GST=wheels scripts/wheel-smoke
+
+      - name: The sink's wheel, installed
+        timeout-minutes: 10
+        run: MIXTAPE_GST=wheels scripts/sink-wheel-smoke

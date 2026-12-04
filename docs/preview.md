@@ -20,8 +20,17 @@ installs it next to mixtape, with the `http` extra for the page:
     $ uv pip install 'mixtape[http,sink]'
     ```
 
-    The package has a wheel for Apple silicon, built against Homebrew's GStreamer. Encoding uses
-    VideoToolbox.
+    The package has a wheel for Apple silicon. It links GStreamer by `@rpath`, so one wheel loads
+    Homebrew's GStreamer or the one that `mixtape[gst]` installs. Encoding uses VideoToolbox.
+
+    Without Homebrew, add the `gst` extra, which installs GStreamer from its PyPI wheels, in a
+    venv that has no `--system-site-packages`
+    ([macOS without Homebrew](index.md#macos-without-homebrew) has what that costs):
+
+    ```console
+    $ uv venv
+    $ uv pip install 'mixtape[http,sink,gst]'
+    ```
 
 === "Ubuntu"
 

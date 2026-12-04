@@ -6,6 +6,14 @@ PAGE = "troubleshooting.md"
 
 SAMPLES: list[Sample] = [
     run(PAGE, "gi", "python3 -c 'import gi; gi.require_version("),
+    not_run(PAGE, "wheels-venv", "^uv venv\n", "creates a venv and installs packages"),
+    run(
+        PAGE,
+        "inspect-x264enc",
+        "mixtape inspect x264enc",
+        elements=("x264enc",),
+        exact=True,
+    ),
     run(PAGE, "x264enc", "gst-inspect-1.0 --exists x264enc", elements=("x264enc",), exact=True),
     not_run(PAGE, "sink-extra", "uv pip install 'mixtape[sink]'", "installs packages"),
     run(

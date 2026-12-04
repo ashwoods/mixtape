@@ -11,6 +11,7 @@ SINK = ("mixtapesink",)
 
 SAMPLES: list[Sample] = [
     not_run(PAGE, "brew", "^brew install gstreamer", "installs system packages and mixtape-sink"),
+    not_run(PAGE, "wheels", "^uv venv\n", "creates a venv and installs packages"),
     not_run(PAGE, "apt", "^sudo apt install gstreamer1.0-plugins-bad", "installs system packages"),
     run(PAGE, "found", "mixtape inspect mixtapesink", elements=SINK, exact=True),
     not_run(

@@ -61,8 +61,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   only while someone watches, and it paces to the pipeline clock, so a file plays in real time.
   mixtape ships no encoder: `x264enc` is GPL, from gst-plugins-ugly.
 - The optional package `mixtape-sink`, which holds the element, and the extra `sink` that
-  installs it (`pip install "mixtape[sink]"`): wheels for macOS arm64 (Homebrew's GStreamer)
-  and Linux x86_64 and aarch64 (glibc 2.39 or newer), and a source package built with cargo
+  installs it (`pip install "mixtape[sink]"`): wheels for macOS arm64 (linked to GStreamer by
+  `@rpath`: it loads Homebrew's, or that of `mixtape[gst]`) and Linux x86_64 and aarch64 (glibc 2.39 or newer), and a source package built with cargo
   elsewhere. mixtape loads it with no `GST_PLUGIN_PATH`; only `gst-launch-1.0` and
   `gst-inspect-1.0` need it, set to `mixtape_sink.plugin_dir()`.
 - `WS /api/streams/{element}?video=h264|jpeg|none&audio=0|1`, the stream of a `mixtapesink` as
@@ -127,8 +127,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `MIXTAPE_CONFIG_FILE` and `MIXTAPE_NO_CONFIG`, choose the config file or turn the files off.
   When a folder has a `mixtape.toml` and a `[tool.mixtape]` table, the table is ignored, with a
   warning (`config_ignored`), as is a project file that another user owns.
+- The extra `gst` (`mixtape[gst]`, macOS only) installs GStreamer 1.28, PyGObject 3.50 and
+  gst-python from GStreamer's own PyPI wheels, with the plugins mixtape uses (x264enc, vtenc,
+  Opus, webrtcsink and the gst-plugins-rs tracers of `perf`), so uv alone runs mixtape, with
+  `uv tool install "mixtape[gst]"`, `uvx --from "mixtape[gst]" mixtape run ...` or a venv with
+  no `--system-site-packages`. It downloads about 320 MB, takes about 1 GB for each environment,
+  includes the GPL x264 encoder, and its first start in an environment, which builds GStreamer's
+  plugin registry, takes 0.5 to 2 minutes: mixtape logs `GStreamer is building its plugin
+  registry: the first start takes up to a few minutes`. Homebrew stays the documented way on
+  macOS, and apt on Linux, which has no wheels. The wheels' `gst-inspect-1.0` fails without a
+  terminal (use `mixtape inspect`), and CI has a job, `macOS (uv wheels)`, beside
+  `macOS (Homebrew)`. See [Install](index.md#macos-without-homebrew).
+- `MIXTAPE_GST=wheels scripts/check`, `scripts/wheel-smoke` and `scripts/sink-wheel-smoke` run
+  the checks and the smoke tests on those wheels; see CONTRIBUTING.md.
 
 ### Changed
+- The error of a missing PyGObject or GStreamer says where they come from: `error: mixtape needs
+  PyGObject and GStreamer 1.0, from the system Python or on macOS from mixtape[gst]: see
+  https://shashi.to/mixtape/troubleshooting/`. Its code, `no_gstreamer`, is the same.
 - The docs and `--help` name `anthropic:claude-sonnet-5-5` and `openai:gpt-6.2-sol`, not
   `claude-sonnet-4-5` (retired by Anthropic on 2026-11-30) and `gpt-5` (which OpenAI shuts down
   on 2026-12-11).

@@ -59,15 +59,16 @@ for serving many pipelines or authenticating clients on a network, or for a prod
 ## Install
 
 `mixtape` needs Python 3.12 or newer, GStreamer and PyGObject (`gi`). The last two come from
-your system, not from PyPI, and so does the Python: a system Python of 3.12 or newer means
-Ubuntu 24.04 or newer, or Debian 13 or newer on Linux.
+your system, and so does the Python: a system Python of 3.12 or newer means Ubuntu 24.04 or
+newer, or Debian 13 or newer on Linux. On macOS there is a second way, the `gst` extra, which
+installs them from GStreamer's PyPI wheels: [macOS without Homebrew](#macos-without-homebrew).
 
 [uv] makes a venv from the Python that has the bindings, Homebrew's or the system's, and
 `--system-site-packages` lets the venv see them; the `http` extra adds the control page. A
 Python has the bindings when
 `python3 -c 'import gi; gi.require_version("Gst", "1.0"); from gi.repository import Gst; Gst.IteratorError'`
-succeeds. `uv tool install` and `uvx` cannot run mixtape: their venvs do not see the system's
-packages.
+succeeds. With the system's GStreamer, `uv tool install` and `uvx` cannot run mixtape: their
+venvs do not see the system's packages.
 
 ### macOS
 
@@ -77,6 +78,43 @@ $ uv venv --system-site-packages --python "$(brew --prefix)/bin/python3"
 $ . .venv/bin/activate
 $ uv pip install 'mixtape[http]'
 ```
+
+### macOS without Homebrew
+
+The `gst` extra installs GStreamer, PyGObject and gst-python from GStreamer's own wheels on PyPI,
+with the plugins mixtape uses, so uv is all you need, and `uv tool install` and `uvx` work. It is
+new: Homebrew above stays the first way, and CI tests both. What it costs:
+
+- About 320 MB to download and about 1 GB installed, for each environment.
+- The first start in a new environment takes 0.5 to 2 minutes while GStreamer builds its plugin
+  registry, and mixtape logs a warning: `GStreamer is building its plugin registry: the first
+  start takes up to a few minutes`. Later starts take under a second.
+- The extra includes the x264 encoder, which is GPL and encumbered by patents (the wheels'
+  `gpl-restricted` part).
+- There are no Linux wheels: Linux stays on apt below. Windows is not supported.
+
+Install mixtape as a tool, or run it once with `uvx`:
+
+```console
+$ uv tool install 'mixtape[http,gst]'
+```
+
+```console
+$ uvx --from 'mixtape[gst]' mixtape run "videotestsrc num-buffers=30 ! x264enc ! fakesink"
+```
+
+In a project, make the venv with uv's own Python, with no `--system-site-packages`:
+
+```console
+$ uv venv
+$ . .venv/bin/activate
+$ uv pip install 'mixtape[http,gst]'
+```
+
+In a uv project, `uv add 'mixtape[gst]'` does the same. Never make this venv with
+`--system-site-packages` from Homebrew's Python: it would see two GStreamers and two PyGObjects.
+For `mixtapesink`, install `mixtape[sink,gst]`:
+[Watch a pipeline in the browser](https://shashi.to/mixtape/preview/#install) has it.
 
 ### Debian and Ubuntu
 

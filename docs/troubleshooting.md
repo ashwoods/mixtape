@@ -4,8 +4,8 @@ Each heading is the text of an error. Find yours, and the fix is under it.
 
 ## ModuleNotFoundError: No module named 'gi' { #no-module-named-gi }
 
-The Python that runs your program has no PyGObject: it comes from your system, not from PyPI, and
-a venv does not see it unless you ask.
+The Python that runs your program has no PyGObject: it comes from your system, and a venv does
+not see it unless you ask. On macOS, the `gst` extra brings it from PyPI instead.
 
 Make the venv from a Python that has it, with `--system-site-packages`. This command must
 succeed with the Python you start from, and print nothing:
@@ -17,17 +17,51 @@ $ python3 -c 'import gi; gi.require_version("Gst", "1.0"); \
 
 Homebrew's Python is `$(brew --prefix)/bin/python3` and Ubuntu's and Debian's is `/usr/bin/python3`. Then
 `uv venv --system-site-packages --python` with that Python, or
-`python3 -m venv --system-site-packages .venv`. `uv tool install` and `uvx` cannot do this: their
-venvs do not see the system's packages. [Install](index.md#install) has the steps.
+`python3 -m venv --system-site-packages .venv`. With the system's packages, `uv tool install` and
+`uvx` cannot do this: their venvs do not see them. [Install](index.md#install) has the steps.
 
-## error: mixtape needs PyGObject and GStreamer 1.0 from the system Python: see https://shashi.to/mixtape/troubleshooting/ { #mixtape-needs-pygobject }
+On macOS without Homebrew, make the venv with uv's own Python and no `--system-site-packages`,
+and install the extra, which brings GStreamer and PyGObject with it:
+
+```console
+$ uv venv
+$ uv pip install 'mixtape[gst]'
+```
+
+## error: mixtape needs PyGObject and GStreamer 1.0, from the system Python or on macOS from mixtape[gst]: see https://shashi.to/mixtape/troubleshooting/ { #mixtape-needs-pygobject }
 
 `mixtape run` and `mixtape inspect` could not import PyGObject, GStreamer or gst-python's
 overrides, so they stopped with exit status 1. gst-python is the part that makes GStreamer's
 classes usable from Python: Homebrew's `gstreamer` includes it, and on Ubuntu it is
 `python3-gst-1.0`. The cause and the fix are those of
 [the `gi` error above](#no-module-named-gi): install GStreamer, PyGObject and gst-python on the
-system, and make the venv from a Python that has them.
+system, and make the venv from a Python that has them. On macOS, `mixtape[gst]` installs them
+from PyPI instead; the extra installs nothing on Linux, where there are no such wheels.
+
+## termios.error: (19, 'Operation not supported by device') { #gst-inspect-termios }
+
+With `mixtape[gst]`, the venv's `gst-inspect-1.0` is a Python wrapper, and it fails with this
+error when its input is not a terminal: in a script, or with its input piped. Use `mixtape
+inspect NAME`, which does not need one:
+
+```console
+$ mixtape inspect x264enc > /dev/null && echo found
+found
+```
+
+## Failed to load plugin '…/gstreamer_python/lib/gstreamer-1.0/libgstpython.dylib' … Library not loaded: @rpath/libpython3.13.dylib { #libgstpython }
+
+A warning of GStreamer from `mixtape[gst]`, and a harmless one: `libgstpython.dylib` is
+GStreamer's loader for plugins written in Python, which mixtape does not use. It appears only
+while GStreamer builds its plugin registry, on the first start in a new environment, and the
+plugins mixtape uses load all the same.
+
+## GStreamer is building its plugin registry: the first start takes up to a few minutes { #building-registry }
+
+Not an error: with `mixtape[gst]`, GStreamer scans every plugin of the wheels the first time it
+starts in an environment, which takes 0.5 to 2 minutes, and mixtape logs this warning before it
+does. It keeps the result in a registry of that environment, and later starts take under a
+second. A new venv builds its own.
 
 ## no element "x264enc" { #no-element-x264enc }
 

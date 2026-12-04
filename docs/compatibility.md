@@ -8,19 +8,22 @@ for a bug report.
 
 | What | Version | Where it comes from |
 |---|---|---|
-| Python | 3.12 or newer | the system: [the venv is made from the Python that has PyGObject](index.md#install) |
-| GStreamer | 1.24 or newer | the system |
-| PyGObject (`gi`) and gst-python | the system's | the system |
+| Python | 3.12 or newer | the system: [the venv is made from the Python that has PyGObject](index.md#install). With the `gst` extra on macOS, the venv's own, which uv installs |
+| GStreamer | 1.24 or newer | the system, or with the `gst` extra on macOS, 1.28.9 from GStreamer's PyPI wheels |
+| PyGObject (`gi`) and gst-python | the system's | the system, or with the `gst` extra, PyGObject 3.50.2 and a gst-python from the same wheels |
 | pydantic | 2.11 or newer | PyPI, installed with mixtape |
 | Typer | 0.29 (`>=0.29,<0.30`) | PyPI, installed with mixtape |
 | FastAPI, uvicorn and websockets | 0.115, 0.29 and 13 or newer | PyPI, with the [`http` extra](http.md) |
 
-CI tests Python 3.12 and GStreamer 1.24 on Ubuntu 24.04, and Homebrew's current Python and
-GStreamer on macOS. Those are the oldest versions in the table. pip refuses a Python older than
-3.12; mixtape does not check the version of GStreamer.
+CI tests Python 3.12 and GStreamer 1.24 on Ubuntu 24.04, and on macOS Homebrew's current Python
+and GStreamer (the job `macOS (Homebrew)`) and the `gst` extra's wheels, with Python 3.13 from uv
+(`macOS (uv wheels)`). Python 3.12 and GStreamer 1.24 are the oldest versions in the table. pip
+refuses a Python older than 3.12; mixtape does not check the version of GStreamer.
 
-PyGObject and GStreamer are not on PyPI: install them with Homebrew or apt, as
-[Install](index.md#install) says. If Python cannot import them, see
+On Linux, and with Homebrew, PyGObject and GStreamer are not on PyPI: install them with Homebrew
+or apt, as [Install](index.md#install) says. On macOS, the `gst` extra installs GStreamer's own
+wheels, and [Install](index.md#macos-without-homebrew) says what that costs. GStreamer publishes
+no wheels for Linux. If Python cannot import them, see
 [Troubleshooting](troubleshooting.md#no-module-named-gi).
 
 Two behaviours depend on the GStreamer version:
@@ -35,7 +38,7 @@ Two behaviours depend on the GStreamer version:
 | Platform | Status |
 |---|---|
 | Linux | tested on Ubuntu 24.04. Debian 13 or newer has a system Python of 3.12 or newer, and is not tested |
-| macOS | tested on macOS 15, with Homebrew's `gstreamer` |
+| macOS | tested on macOS 15, with Homebrew's `gstreamer` and with the `gst` extra's wheels |
 | Windows | not supported |
 
 The player reads the GStreamer bus through a file descriptor that it adds to the asyncio loop
@@ -51,7 +54,7 @@ gst-plugins-rs is GStreamer's plugin set written in Rust. Some features need it:
 | the tracers `queue-levels`, `buffer-lateness` and `pad-push-timings` | [`perf`](features.md#needs): the metrics `queue.*`, `pad.lateness` and `pad.push` | `perf` leaves those metrics out, with a warning; the tests that need them are skipped |
 | `webrtcsink` and `webrtcsrc` | [the WebRTC client](webrtc.md) | `no element "webrtcsink"`: see [Troubleshooting](troubleshooting.md#no-element-webrtcsink) |
 
-Homebrew's `gstreamer` includes the Rust plugins. Ubuntu does not package them:
+Homebrew's `gstreamer` and the wheels of the `gst` extra include the Rust plugins. Ubuntu does not package them:
 `scripts/build-rs-plugins` builds them with cargo (Rust 1.92 or newer, gst-plugins-rs 0.15.4)
 and `GST_PLUGIN_PATH` lets GStreamer find them, as [the WebRTC page](webrtc.md#install) shows.
 CI runs both with the plugins and with only Ubuntu's packages.

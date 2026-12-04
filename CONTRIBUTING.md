@@ -39,6 +39,9 @@ builds the plugin for the Python tests. Without it, it says so, and the tests th
 `GST_PLUGIN_PATH`. The dev dependencies do not include `mixtape-sink`, so you can work on
 mixtape without Rust.
 
+On macOS, GStreamer and PyGObject can also come from GStreamer's PyPI wheels instead of Homebrew,
+with the `gst` extra: see [Run the checks on the wheels](#run-the-checks-on-the-wheels).
+
 ## Run the checks
 
 `scripts/check` runs every check: ruff lint, ruff format, mypy, pytest, and the documentation's
@@ -85,6 +88,46 @@ After that, `uv run pytest`, `uv run ruff format` and `uv run mypy` work on thei
 `scripts/check` again.
 
 `uv run mkdocs serve` serves the documentation at http://127.0.0.1:8000 while you edit it.
+
+### Run the checks on the wheels { #run-the-checks-on-the-wheels }
+
+On macOS, `MIXTAPE_GST=wheels` runs the same checks with GStreamer and PyGObject from the `gst`
+extra's PyPI wheels (GStreamer 1.28, PyGObject 3.50), with no Homebrew GStreamer needed:
+
+```console
+$ MIXTAPE_GST=wheels scripts/check
+```
+
+The venv is uv's own Python, with no system site-packages, and `uv sync --extra gst` fills it: a
+`.venv` that sees the system's site-packages is made again, as two GStreamers and two PyGObjects
+must not meet.
+`MIXTAPE_PYTHON` picks the Python, a path or a version such as `3.13`. With cargo, `sink/` builds
+against the wheels, not Homebrew: `scripts/gst-wheels-pkgconfig` writes the pkg-config files
+that point at them, and the build goes to `sink/target/wheels`, so a build against Homebrew in
+`sink/target` stays as it was. The sink's tests run with a plugin registry of their own, in that
+folder.
+
+`scripts/wheel-smoke` and `scripts/sink-wheel-smoke` take the variable too: they install the built
+wheel of mixtape, or of mixtape and `mixtape-sink`, as `mixtape[gst]` and `mixtape[sink,gst]`
+into a new venv on uv's Python, and run `mixtape inspect` there:
+
+```console
+$ MIXTAPE_GST=wheels scripts/wheel-smoke
+$ MIXTAPE_GST=wheels scripts/sink-wheel-smoke
+```
+
+The first start in a new venv builds GStreamer's plugin registry, which takes a minute or two.
+
+### CI
+
+`ci.yml` runs on every push to `main` and every pull request, in four jobs:
+
+| Job | GStreamer from | What it runs |
+|---|---|---|
+| `Ubuntu 24.04 (rs)` | apt, and the Rust plugins built with `scripts/build-rs-plugins` | `scripts/check`, `scripts/wheel-smoke`, `scripts/sink-wheel-smoke` |
+| `Ubuntu 24.04 (stock)` | apt only, with no cargo | `scripts/check`, `scripts/wheel-smoke` |
+| `macOS (Homebrew)` | Homebrew | the same three |
+| `macOS (uv wheels)` | the `gst` extra, on uv's Python 3.13 | the same three, with `MIXTAPE_GST=wheels` |
 
 ## Tests that may be flaky
 
@@ -136,7 +179,7 @@ your user, so what they write into the checkout is yours.
 
 The image has only Ubuntu's own GStreamer packages, without the Rust plugins and without cargo,
 so the tests that need them, and the sink's, skip there. CI's `rs` job, which builds them, and
-its macOS job run everything.
+its two macOS jobs run everything.
 
 ## gst-c-crash
 
@@ -158,7 +201,7 @@ Every command and program in `docs/` and the README runs in the test suite: see
 
 A sample that needs a tool or a GStreamer element the machine lacks skips. With
 `MIXTAPE_REQUIRE_ALL=1` it fails instead; CI sets it in the jobs that install everything (`rs`
-and macOS, with Rust for the sink), so they cannot pass by skipping. A sample for another
+and the two macOS jobs, with Rust for the sink), so they cannot pass by skipping. A sample for another
 platform still skips.
 
 ### Screenshots
@@ -230,7 +273,8 @@ For the maintainer. Release only when you decide to. The steps, as 0.7.0 and 0.8
 
    `mixtape-sink` has three more jobs. The first needs `ci` too, so it runs beside `dist`:
    - `sink-build` checks that `sink/pyproject.toml` and the extra's pin are the tag, and builds
-     the wheels: macOS arm64 (`macos-15`), Linux x86_64 and Linux aarch64 (Ubuntu 24.04, run
+     the wheels: macOS arm64 (`macos-15`, built against the wheels of the `gst` extra from `uv.lock`, so it links
+     GStreamer by `@rpath` and loads Homebrew's too), Linux x86_64 and Linux aarch64 (Ubuntu 24.04, run
      through `auditwheel repair` to `manylinux_2_39`, without GStreamer's and GLib's libraries,
      which the user installs), and the sdist.
    - `sink-dist` attests the files and attaches them to the release.

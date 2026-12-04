@@ -6,6 +6,14 @@ PAGE = "README.md"
 
 SAMPLES: list[Sample] = [
     not_run(PAGE, "brew", "^brew install gstreamer", "installs system packages"),
+    not_run(PAGE, "wheels-tool", "^uv tool install", "installs a tool from PyPI"),
+    not_run(
+        PAGE,
+        "wheels-uvx",
+        "^uvx --from",
+        "downloads GStreamer's wheels (320 MB) into a new environment",
+    ),
+    not_run(PAGE, "wheels-venv", "^uv venv\n", "creates a venv and installs packages"),
     not_run(PAGE, "apt", "^sudo apt install python3-gi", "installs system packages"),
     not_run(PAGE, "pip", "^python3 -m venv", "creates a venv and installs packages"),
     not_run(PAGE, "clone", "git clone", "clones the repository the tests run in"),

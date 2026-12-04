@@ -150,7 +150,8 @@ After a question, the turn is on the page. Here the question was "The ticks are 
 them down a bit", and a scripted model stood in for a real one: the header names it,
 `function:scripted`, and its token counts are not a real model's. In the panel, each call is a
 line with its result behind it (`GET /api/properties`, `PATCH /api/properties` with
-`gain: 0.4`), the answer follows, and the blue banner counts the changes, with *Undo all*. In the page, *Undo set gain* in the graph's header names the change,
+`gain: 0.4`), the answer follows, and the blue banner counts the changes, with *Undo all*. In
+the page, *Undo set gain* in the graph's header names the change,
 and the `gain` slider has moved to 0.4:
 
 ![The control page of the Studio with the assistant panel open after a question: the user's message, two calls, GET /api/properties and PATCH /api/properties gain: 0.4, the answer, the banner "1 property change by the assistant" with an Undo all button, and on the page the graph's header with "Undo set gain" and the gain slider at 0.4](images/assistant-answer.png)

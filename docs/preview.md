@@ -194,7 +194,9 @@ $ kill -INT $!; wait
 ```
 
 Before the `undo`, the page has a third tile, `edges`, and a third sink in the graph. Its tile
-has no sound, as `edges` has no `audio` pad:
+has no sound, as `edges` has no `audio` pad. Two swatches at the bottom of `big` and `small`
+turn blue: `edgetv` takes RGB, so the tee now carries RGB, and `videotestsrc` paints those
+swatches in other colours in RGB:
 
 ![The control page after the branch: a third mixtapesink, edges, in the graph, a third tile in the Preview strip, and an Undo button in the graph's header that names the branch](images/preview-branch.png)
 

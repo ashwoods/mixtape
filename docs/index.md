@@ -138,8 +138,8 @@ Serving on http://127.0.0.1:8047
 
 Open that address for a control page, generated from the pipeline, its properties and its
 commands ([HTTP API](http.md#the-control-page)). With a `mixtapesink` in the pipeline, the page
-also plays it. This `StudioPreview`, from the checkout, is a `Player` subclass with a test card,
-a tone, two commands and `mixtapesink` for its sinks:
+also plays what reaches it. This `StudioPreview`, from the checkout, is a `Player` subclass with
+a test card, a tone, two commands and `mixtapesink` for its sinks:
 
 ```console
 $ mixtape run --http 8047 examples/studio_preview.py:StudioPreview
@@ -154,8 +154,8 @@ Under the graph, the Preview strip plays the picture and the sound live, here th
 the [HTTP API](http.md#the-control-page) page has the whole page, with its commands and
 properties.
 
-The first pipeline, `videotestsrc ! fakesink`, in Python: a `Player` drives it from an asyncio loop, and every message on
-its bus is also an event:
+The first pipeline, `videotestsrc ! fakesink`, in Python: a `Player` drives it from an asyncio
+loop, and every message on its bus is also an event:
 
 ```mermaid
 %%{init: {"flowchart": {"nodeSpacing": 20, "rankSpacing": 24, "subGraphTitleMargin": {"top": 4, "bottom": 12}}}}%%

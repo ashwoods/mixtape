@@ -129,8 +129,9 @@ Serving on http://127.0.0.1:8047
 ```
 
 Open that address for a control page. It is generated from the player's model, and with a
-`mixtapesink` in the pipeline it also plays it. This `StudioPreview`, from a checkout, is a
-`Player` subclass with a test card, a tone, two commands and `mixtapesink` for its sinks:
+`mixtapesink` in the pipeline, the page also plays what reaches it. This `StudioPreview`, from a
+checkout, is a `Player` subclass with a test card, a tone, two commands and `mixtapesink` for
+its sinks:
 
 ```console
 $ mixtape run --http 8047 examples/studio_preview.py:StudioPreview

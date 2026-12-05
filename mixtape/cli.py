@@ -1115,7 +1115,8 @@ def show_schema(
     from .interfaces.protocol import ws_schema
 
     _start(ctx, verbose, needs_gst=False)
-    _write_line(json.dumps(ws_schema(), indent=2))
+    schemas = {SchemaName.WS: ws_schema}
+    _write_line(json.dumps(schemas[name](), indent=2))
     return 0
 
 
@@ -1702,9 +1703,9 @@ async def _print_events(encoder: EventEncoder, stream: EventStream) -> None:
     from .interfaces.encoding import encode_json
 
     async for event in stream:
-        if (message := encoder.encode(event)) is None:
-            continue
-        try:
+        try:  # a message the model refuses is a ValueError too
+            if (message := encoder.encode(event)) is None:
+                continue
             text = encode_json(message)
         except ValueError:  # a value JSON cannot carry: as the socket, the others still print
             logger.exception("Could not print %r", event)

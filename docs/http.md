@@ -350,7 +350,7 @@ Then come the events, as they happen:
 | `type` | When | Fields |
 |---|---|---|
 | `state` | the pipeline changes state | `old`, `new`, `pending` |
-| `property` | a property changes, from anywhere; the built-in `ended` too, when the stream reaches its EOS (`true`) and when it starts again (`false`) | `path`, `element`, `property`, `value` (`null` for one that is computed; `element` and `property` are `null` for `ended`) |
+| `property` | a property changes, from anywhere; the built-in `ended` too, when the stream reaches its EOS (`true`) and when it starts again (`false`) | `path`, `element`, `property`, `value`; `element` and `property` are `null` for `ended` and a computed property |
 | `position` | once on connecting, then when the position or the duration changes, read four times a second | `position`, `duration` in seconds |
 | `eos` | the stream ended, just after the `property` message that sets `ended` to `true` | |
 | `error`, `warning` | a message on the bus | `source`, `message`, `debug` |

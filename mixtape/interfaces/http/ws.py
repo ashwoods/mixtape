@@ -129,9 +129,9 @@ async def serve_events(
 
     async def forward() -> None:
         async for event in stream:
-            if (message := encoder.encode(event)) is None:
-                continue
-            try:
+            try:  # a message the model refuses is a ValueError too
+                if (message := encoder.encode(event)) is None:
+                    continue
                 text = encode_json(message)
             except ValueError:
                 logger.exception("Could not send %r", event)

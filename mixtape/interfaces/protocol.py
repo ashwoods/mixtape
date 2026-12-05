@@ -12,6 +12,7 @@ The client sends `ClientMessage`s: a `CommandRequest` or a `SetRequest`, told ap
 `command` or `set`. A field of a message that has a default is sent only when it was given.
 NaN and infinities are sent as null. This needs neither GStreamer nor the http extra."""
 
+import copy
 import functools
 from typing import Annotated, Any, Literal
 
@@ -107,7 +108,7 @@ class PropertyMessage(_Message):
     property: str | None
     """The element's property, null for a property of the player"""
     value: Any
-    """The new value, null for a computed property"""
+    """The new value, as `GET /api/properties` or `GET /api/elements/<element>` reads it"""
 
 
 class EosMessage(_Message):
@@ -215,9 +216,12 @@ class CommandRequest(BaseModel):
 
 class SetRequest(BaseModel):
     """Set properties, in order, up to the first that fails: `{"id": 2, "set": {"vol.volume":
-    0.5}}`. The reply's result is the values as they read back."""
+    0.5}}`. The reply's result is the values as they read back. A message with a `command` is
+    a command, set or not."""
 
-    model_config = ConfigDict(use_attribute_docstrings=True)
+    model_config = ConfigDict(
+        use_attribute_docstrings=True, json_schema_extra={"not": {"required": ["command"]}}
+    )
 
     id: Any = None
     """Any value, sent back in the reply"""
@@ -246,10 +250,15 @@ CLIENT_MESSAGE: TypeAdapter[CommandRequest | SetRequest] = TypeAdapter(ClientMes
 SERVER_MESSAGE: TypeAdapter[Any] = TypeAdapter(ServerMessage)
 
 
-@functools.cache
 def ws_schema() -> dict[str, Any]:
     """The JSON Schema of the messages of `/api/events`: `ServerMessage` and `ClientMessage` in
-    its `$defs`, and a message of either at its top. Do not change it: it is made once.
+    its `$defs`, and a message of either at its top."""
+    return copy.deepcopy(_ws_schema())
+
+
+@functools.cache
+def _ws_schema() -> dict[str, Any]:
+    """`ws_schema()`, made once.
 
     Both are validation schemas: the serializer of `_Message` only leaves out what was not
     given, and the models have no serializers of their own."""

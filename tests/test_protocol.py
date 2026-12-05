@@ -89,6 +89,9 @@ def test_events_are_sent_as_before(Gst: Any) -> None:
     nan = encode_event(events.PropertyChanged("x", None, None, float("nan")))
     old = {"type": "property", "path": "x", "element": None, "property": None, "value": None}
     assert encode_json(nan) == encode_json(old)
+    # a value JSON cannot carry is a ValueError, which the socket and the jsonl printer skip
+    with pytest.raises(ValueError):
+        encode_json(ReplyMessage(id=1, result={"a": object()}))
 
 
 @pytest.mark.asyncio
@@ -196,6 +199,8 @@ def test_the_schema_has_every_message_and_the_docs_too(capsys: pytest.CaptureFix
     models: list[type[BaseModel]] = [*messages.values(), CommandRequest, SetRequest]
     for model in models:
         assert schema["$defs"][model.__name__]["description"]  # its docstring
+    # a message with both is a command for the schema too: one of the two, not both
+    assert schema["$defs"]["SetRequest"]["not"] == {"required": ["command"]}
     assert [r["$ref"] for r in schema["$defs"]["ClientMessage"]["oneOf"]] == [
         "#/$defs/CommandRequest",
         "#/$defs/SetRequest",

@@ -197,7 +197,12 @@ class StateMachine:
         if state == Gst.State.NULL:
             # what the bus has now, as if the loop had read it before this call: GstPipeline
             # flushes it on the way to NULL, a property changed just before (`set`) included
+            changing = self._changing
             self._host._drain()
+            if self._changing is not changing and self._changing_to == Gst.State.NULL:
+                await self._queued_null()  # an error's NULL, queued by the drain, is the stop
+                self.raise_if_stuck()
+                return Gst.StateChangeReturn.SUCCESS
         self._interrupt_waits(state)
         self._target = state
         self._buffering = False  # the caller's state wins over buffering's pause
@@ -394,14 +399,11 @@ class StateMachine:
     ) -> None:
         """A change nobody awaits finished: when it went down, do what `set_state` does
         then; the NULL it reached is news only when no change came after it (a later one's
-        bus messages tell its own story, and whether it is live), or one to NULL did: a stop
-        asked after an error, whose change from NULL publishes nothing."""
+        bus messages tell its own story, and whether it is live)."""
         if self._host.loop is not loop or state not in (Gst.State.NULL, Gst.State.READY):
             return
         self._set_eos(False)  # going down flushed the stream, whatever came after
-        if state == Gst.State.NULL and (
-            self._changing is call or self._changing_to == Gst.State.NULL
-        ):
+        if state == Gst.State.NULL and self._changing is call:
             self._live = False
             self._published_null(old)
 

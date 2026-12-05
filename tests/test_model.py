@@ -1,7 +1,9 @@
 # type: ignore
 import asyncio
 import json
+import re
 import threading
+import time
 from collections.abc import Awaitable
 
 import pytest
@@ -15,6 +17,7 @@ from mixtape.exceptions import (
     NotWritableError,
     UnknownNameError,
 )
+from tests.flaky import timing
 
 PIPELINE = (
     "videotestsrc name=src ! capsfilter name=cf caps=video/x-raw ! "
@@ -475,7 +478,63 @@ async def test_property_changed_of_an_element_added_after_setup(Gst):
         assert (await next_change(stream, "late.sleep-time")).value == 3
         player.pipeline.remove(late)
         await asyncio.sleep(0)
-        assert all(element != late for element, _ in player._watch._notify_ids)
+        assert late not in player._watch._watches
+
+
+def queued(stream):
+    """The events `stream` has now, without waiting for more"""
+    events = []
+    while not stream._queue.empty():
+        if (event := stream._queue.get_nowait()) is not None:
+            events.append(event)
+    return events
+
+
+@pytest.mark.flaky(reason="a busy machine can delay a buffer whatever the loop does")
+@pytest.mark.asyncio
+async def test_property_changes_come_from_a_busy_loop_without_stalling_streaming(Gst):
+    # identity tells every buffer it passes in `last-message`, on the streaming thread
+    description = (
+        "videotestsrc is-live=true ! video/x-raw,width=64,height=36,framerate=100/1 ! "
+        "identity name=id silent=false ! fakesink name=sink sync=true max-lateness=20000000"
+    )
+    async with Player.from_description(description) as player:
+        stream = player.events()
+        await bounded(player.play())
+        await asyncio.sleep(0.3)  # the first buffers of a live source can come late
+        sink = player.pipeline.get_by_name("sink")
+        before = sink.get_property("stats")
+        for _ in range(10):  # the loop holds the GIL for 100 ms at a time
+            until = time.perf_counter() + 0.1
+            while time.perf_counter() < until:
+                pass
+            await asyncio.sleep(0.01)
+        after = sink.get_property("stats")
+        await bounded(player.stop())
+    changes = [e.value for e in queued(stream) if isinstance(e, PropertyChanged)]
+    chains = [value for value in changes if value.startswith("chain")]
+    # each buffer's own, as the streaming thread told it: their timestamps only go up
+    pts = [re.search(r"pts: ([\d:.]+)", value)[1] for value in chains]
+    assert len(pts) > 50
+    assert pts == sorted(set(pts))
+    # a Python handler on the streaming thread waits for the GIL: 10 to 40% came late
+    dropped, rendered = (after.get_value(n) - before.get_value(n) for n in ("dropped", "rendered"))
+    late = f"{dropped} of {dropped + rendered} buffers came over 20 ms late"
+    timing(dropped * 20 <= dropped + rendered, late)
+
+
+@pytest.mark.asyncio
+async def test_property_changed_while_stopped_and_just_before_a_stop(Gst):
+    description = "videotestsrc is-live=true ! identity name=id ! fakesink"
+    async with Player.from_description(description) as player:
+        stream = player.events()
+        for value in range(1, 4):
+            await bounded(player.play())
+            await player.set("id.sleep-time", value)  # GstPipeline flushes its bus for NULL
+            await bounded(player.stop())
+            await player.set("id.sleep-time", value + 10)  # and drops what comes while in it
+        changes = [(await next_change(stream, "id.sleep-time")).value for _ in range(6)]
+        assert changes == [1, 11, 2, 12, 3, 13]
 
 
 @pytest.mark.asyncio
@@ -485,7 +544,7 @@ async def test_property_changed_after_set_and_no_handlers_after_teardown(Gst):
         stream = player.events()
         await player.set("nested.max-size-buffers", 42)
         assert (await next_change(stream, "nested.max-size-buffers")).value == 42
-    assert not player._watch._notify_ids
+    assert not player._watch._watches
     assert not player._watch._shape_ids
     player.pipeline.get_by_name("src").set_property("pattern", "snow")  # nobody listens
 

@@ -144,10 +144,10 @@ class Player:
         self.pipeline = pipeline
         self._loop: asyncio.AbstractEventLoop | None = None
         self._machine = StateMachine(self)  # the only owner of the pipeline's state
-        self._bus = Bus(self, self._machine)
         self._events = events.Broadcast()
         self._model = ModelBuilder(self, expose_all=expose_all, expose=expose)
         self._watch = Watcher(self, self._model)
+        self._bus = Bus(self, self._machine, self._watch)
         self._history = History(self)
         self._editor = Editor(self)
         self._persisted: Edits | None = None  # the file `persist` keeps the changes in

@@ -13,6 +13,7 @@ from gi.repository import Gst
 
 from .. import events
 from .state import StateMachine
+from .watch import Watcher
 
 logger = logging.getLogger("mixtape.player")  # the player's: the CLI filters on its name
 
@@ -34,9 +35,10 @@ class Host(Protocol):
 class Bus:
     """The bus of one player's pipeline, read on the loop the player is attached to."""
 
-    def __init__(self, host: Host, machine: StateMachine) -> None:
+    def __init__(self, host: Host, machine: StateMachine, watch: Watcher) -> None:
         self._host = host
         self._machine = machine  # whose handlers the messages that change the state go to
+        self._watch = watch  # which publishes the property changes it watches
         self._fd: int | None = None
         self._handlers: dict[object, tuple[Gst.MessageType, MessageCallback]] = {}
 
@@ -94,6 +96,8 @@ class Bus:
             self._machine.on_buffering(message)
         elif kind == Gst.MessageType.QOS:
             logger.debug("QoS from %s", message.src.get_name())
+        elif kind == Gst.MessageType.PROPERTY_NOTIFY and self._watch.property_notify(message):
+            return  # the player's own watch: it published the change
         self._host._publish(events.Message(message))
         for message_type, callback in tuple(self._handlers.values()):
             if kind & message_type:

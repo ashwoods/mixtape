@@ -202,7 +202,8 @@ class StateMachine:
             if self._changing is not changing and self._changing_to == Gst.State.NULL:
                 await self._queued_null()  # an error's NULL, queued by the drain, is the stop
                 self.raise_if_stuck()
-                return Gst.StateChangeReturn.SUCCESS
+                if self._host.state == Gst.State.NULL:
+                    return Gst.StateChangeReturn.SUCCESS  # else the stop's own fails, and says so
         self._interrupt_waits(state)
         self._target = state
         self._buffering = False  # the caller's state wins over buffering's pause

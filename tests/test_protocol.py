@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic import BaseModel
 
 from mixtape import Player, events
 from mixtape.cli import main
@@ -192,8 +193,9 @@ def test_the_schema_has_every_message_and_the_docs_too(capsys: pytest.CaptureFix
     assert schema == ws_schema()
     mapping = schema["$defs"]["ServerMessage"]["discriminator"]["mapping"]
     assert mapping == {kind: f"#/$defs/{m.__name__}" for kind, m in messages.items()}
-    for name in [*messages.values(), CommandRequest, SetRequest]:
-        assert schema["$defs"][name.__name__]["description"]  # its docstring
+    models: list[type[BaseModel]] = [*messages.values(), CommandRequest, SetRequest]
+    for model in models:
+        assert schema["$defs"][model.__name__]["description"]  # its docstring
     assert [r["$ref"] for r in schema["$defs"]["ClientMessage"]["oneOf"]] == [
         "#/$defs/CommandRequest",
         "#/$defs/SetRequest",

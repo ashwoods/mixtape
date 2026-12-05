@@ -141,8 +141,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `macOS (Homebrew)`. See [Install](index.md#macos-without-homebrew).
 - `MIXTAPE_GST=wheels scripts/check`, `scripts/wheel-smoke` and `scripts/sink-wheel-smoke` run
   the checks and the smoke tests on those wheels; see CONTRIBUTING.md.
+- The messages of the WebSocket `/api/events` as pydantic models, one for each, in
+  `mixtape.interfaces.protocol`: `ServerMessage` (told apart by `type`) and `ClientMessage`
+  (`CommandRequest` or `SetRequest`) are the unions of them. The wire format is the same.
+- `mixtape schema ws` prints the JSON Schema of those messages, both ways, and
+  `GET /api/schema/ws` returns it from a server that `mixtape run --http` serves. A client can
+  generate its types from it or validate with it.
 
 ### Changed
+- The error of a bad message on the WebSocket names what is wrong, with pydantic's reason: its
+  `detail` is, for example, `Invalid message: args: Input should be a valid dictionary` or
+  `Invalid message: Must be an object with "command" or "set"`, where it was one fixed text for
+  each kind of fault (`A message needs "command" or "set"`), and its `errors` now locate the
+  problem in the message (`["args"]`). The status (422) and the code (`invalid_value`) are the
+  same.
 - The error of a missing PyGObject or GStreamer says where they come from: `error: mixtape needs
   PyGObject and GStreamer 1.0, from the system Python or on macOS from mixtape[gst]: see
   https://shashi.to/mixtape/troubleshooting/`. Its code, `no_gstreamer`, is the same.

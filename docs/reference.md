@@ -43,3 +43,13 @@ The public API, generated from its docstrings. For how to use it, see [Writing a
 ::: mixtape.interfaces.http.create_app
     options:
       heading_level: 3
+
+### The WebSocket's messages
+
+The messages of `WS /api/events` and their JSON Schema, as [the HTTP API](http.md#events-the-websocket)
+describes them. A `ServerMessage` is one of the models with a `type`; a `ClientMessage` is a
+`CommandRequest` or a `SetRequest`.
+
+::: mixtape.interfaces.protocol
+    options:
+      heading_level: 4

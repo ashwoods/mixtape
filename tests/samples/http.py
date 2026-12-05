@@ -71,6 +71,7 @@ SAMPLES: list[Sample] = [
         "events-shape",
         "examples/http_shape.py",
     ),
+    run(PAGE, "schema", "api/schema/ws", exact=True),
     run(PAGE, "bind-warning", "0.0.0.0:8047", exact=True),
     run(
         PAGE,

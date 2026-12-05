@@ -9,6 +9,8 @@ the same commands, properties and control page that a [`Player`](library.md) you
 - `mixtape config` shows the [config files](config.md) the commands read, and what they set,
 - `mixtape get`, `set`, `call` and `watch` [control a player](#client) that `run --http` serves,
   from another terminal or a script,
+- `mixtape schema ws` prints the [JSON Schema](#schema) of the messages of that player's
+  WebSocket,
 - `--set` sets properties before playing, `--http` adds the [control page](http.md),
   `--assistant` adds [a chat](#the-assistant-option) to it, and `--feature` adds
   [features](#features) such as tracers,
@@ -48,6 +50,7 @@ Commands:
   call     run a command of a player that `run --http` serves
   watch    print the events of a player that `run --http` serves
   config   show the config files and the settings they give each command
+  schema   print the JSON Schema of the WebSocket's messages
   perf     work with what the perf feature measured
 ```
 
@@ -475,7 +478,7 @@ the order in which they win, and what to check before you run in a repository yo
 
 A person reads `error: ` lines and notices. A script or an agent reads JSON. Two options of
 `mixtape run` give it that: `--json` for the errors, and `--events jsonl` for what the player
-does.
+does. `mixtape schema ws` prints the schema of those events.
 
 ### Errors { #json-errors }
 
@@ -516,6 +519,24 @@ $ mixtape run --events jsonl --set src.pattern=ball "videotestsrc name=src num-b
 "src.pattern": "ball"
 {"type": "eos"
 ```
+
+### The schema of the messages: `mixtape schema ws` { #schema }
+
+`mixtape schema ws` prints, as indented JSON, the [JSON Schema](https://json-schema.org/) of the
+messages of the WebSocket `/api/events`, in both directions: the lines of `--events jsonl` and
+`watch`, and what a client sends. It needs neither GStreamer nor the `http` extra, and exits 0,
+or 2 for a `NAME` other than `ws`. A running server returns the same document at
+[`GET /api/schema/ws`](http.md#schema), and its page says what a client does with it. The
+document is long, so this prints only the `type` of each message that the server sends:
+
+```console
+$ mixtape schema ws \
+    | python3 -c 'import json, sys; print(*json.load(sys.stdin)["$defs"]["ServerMessage"]["discriminator"]["mapping"])'
+model values graph history state property eos error warning position commands reply
+```
+
+To keep the schema in a file, for a tool that generates types from it, redirect it:
+`mixtape schema ws > ws.schema.json`.
 
 ## Control a running player: `get`, `set`, `call`, `watch` { #client }
 

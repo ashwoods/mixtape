@@ -159,6 +159,7 @@ new pads, links and caps, without a reload. With the `perf` feature (see
 | `PATCH /api/elements/<element>` | sets properties of an element from a JSON `{name: value}`, and returns the new values |
 | `GET /api/properties` | the readable properties of the player: the built-ins (`state`, `position`, `duration` and `ended`), its aliases and those of its features |
 | `PATCH /api/properties` | sets some of them |
+| `GET /api/schema/ws` | the [JSON Schema](#schema) of the messages of the WebSocket `/api/events`, both ways |
 | `GET /docs` | the OpenAPI documentation, generated from the model |
 | `GET /openapi.json` | the OpenAPI schema it is made from |
 
@@ -266,7 +267,7 @@ name it is `did you mean 'a' or 'b'?` with the close names. The status says whos
 | Status | When |
 |---|---|
 | 404 | an unknown element, property or command name, or an element that is not [exposed](#expose-an-element) |
-| 422 | a value that does not fit the property or the arguments of a command, a body that is not a JSON object, or a read-only property |
+| 422 | a value that does not fit the property or the arguments of a command, a body that is not a JSON object, or a read-only property; on the WebSocket also a [message](#events-the-websocket) that is not a command or a set |
 | 409 | a command that cannot do what was asked now, such as an EOS while the pipeline is not playing or after the stream ended ("The stream already ended"), or that [cannot run](library.md#commands-that-cannot-run) |
 | 500 | the pipeline failed: `detail` has the element and its message |
 | 403 | the `Host` or `Origin` of the request is refused (see [Security](#security)) |
@@ -334,7 +335,9 @@ $ curl -s 127.0.0.1:8047/api/properties -w ' %{http_code}\n'; kill -INT $!
 ## Events: the WebSocket
 
 `WS /api/events` sends what happens to the player as JSON, one object in each message, and takes
-commands and values to set. It sends first what a page needs to draw itself:
+commands and values to set. Each message is a model of
+[`mixtape.interfaces.protocol`](reference.md#mixtape.interfaces.protocol), and
+[its JSON Schema](#schema) lists them all. It sends first what a page needs to draw itself:
 
 1. `{"type": "model", "model": {...}}`, as `GET /api/model`,
 2. `{"type": "values", "values": {path: value}}`, every readable property,
@@ -357,17 +360,43 @@ Then come the events, as they happen:
 | `history` | a property set is recorded in the history, or merged into the last change, or a change is undone or redone | the new `history`, as `GET /api/history` |
 
 The client sends `{"id": 1, "command": "play", "args": {}}` to run a command, and
-`{"id": 2, "set": {"vol.volume": 0.5}}` to set properties, which are applied in order. It
-answers each with `{"type": "reply", "id": 1, "result": ...}`, or with `"error": {"status":
-404, "detail": "...", "code": "unknown_name", "hint": null}` instead of `result`, which is the
-body the REST API would return, with its `status`. A command that takes time, like `play`, does
-not stop the events from streaming, and its reply comes when it is done.
+`{"id": 2, "set": {"vol.volume": 0.5}}` to set properties, which are applied in order. The
+server answers each with a `reply` message, `{"type": "reply", "id": 1, "result": ...}`, or with
+`"error": {"status": 404, "detail": "...", "code": "unknown_name", "hint": null}` instead of
+`result`, which is the body the REST API would return, with its `status`. A command that takes
+time, like `play`, does not stop the events from streaming, and its reply comes when it is done.
+
+A message that is not a command or a set gets a 422 `invalid_value` in its `reply`, and its
+`detail` names what is wrong: `Invalid message: Must be an object with "command" or "set"`, or
+`Invalid message: args: Input should be a valid dictionary` for `"args": [1]`, where `errors`
+locates each problem in the message (`["args"]`). A message that is not JSON is `Invalid JSON:`
+and the parser's reason. The socket stays open after any of them.
 
 This program connects, and sends a `set`, a command that does not exist and a `play`. The
 replies are keyed by `id`, as the order that they and the events arrive in is not fixed:
 
 ```python
 --8<-- "examples/http_events.py:client"
+```
+
+### The schema of the messages { #schema }
+
+`GET /api/schema/ws` returns the [JSON Schema](https://json-schema.org/) (draft 2020-12) of the
+messages, both ways, and [`mixtape schema ws`](cli.md#schema) prints the same document with no
+server and no GStreamer. Its `$defs` has one definition for each message, with the docstring of
+its model as its `description`, and two unions: `ServerMessage`, whose messages a client tells
+apart by `type`, and `ClientMessage`, a command or a set. A client in another language can
+generate its types from it, or check the messages it sends and receives against it with any JSON
+Schema validator. A field with a default is sent only when it was given, and NaN and infinities
+are sent as `null`. This prints the `type` of each message of the server, from a server that
+plays a live source:
+
+```console
+$ mixtape run --http 8047 "audiotestsrc is-live=true ! fakesink" 2>/dev/null &
+$ until curl -sf 127.0.0.1:8047/api/model > /dev/null; do sleep 0.2; done
+$ curl -s 127.0.0.1:8047/api/schema/ws \
+    | python3 -c 'import json, sys; print(*json.load(sys.stdin)["$defs"]["ServerMessage"]["discriminator"]["mapping"])'; kill -INT $!
+model values graph history state property eos error warning position commands reply
 ```
 
 ### A pipeline that changes shape

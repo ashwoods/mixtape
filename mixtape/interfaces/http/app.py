@@ -19,6 +19,7 @@ from ...spec import ElementSpec, HistorySpec
 from ...perf.metrics import units_script
 from ...player import Player
 from ..encoding import jsonable
+from ..protocol import ws_schema
 from ..values import read_values, set_values
 from .errors import INTERNAL_ERROR, describe_error, error_responses
 from .security import allowed_host_names, check_headers, is_loopback
@@ -243,6 +244,12 @@ def create_app(
 
         await set_values(player, values, path_of)
         return property_values(list(values))
+
+    @app.get("/api/schema/ws", responses=error_responses())
+    async def schema_ws() -> JSONResponse:
+        """The JSON Schema of the messages of the WebSocket `/api/events`, both ways, as
+        `mixtape schema ws` prints it."""
+        return JSONResponse(ws_schema())
 
     @app.websocket("/api/events")
     async def events(websocket: WebSocket) -> None:

@@ -1086,6 +1086,39 @@ def _masked(key: str | None) -> str | None:
     return f"{key[:7]}…{key[-4:]}"
 
 
+class SchemaName(enum.Enum):
+    WS = "ws"
+
+
+@app.command(
+    "schema",
+    cls=_Command,
+    short_help="print the JSON Schema of the WebSocket's messages",
+    help="Print the JSON Schema of NAME, indented. ws: the messages of the WebSocket "
+    "/api/events of `mixtape run --http`, both ways, which `run --events jsonl` and `watch` "
+    "print too; a running server returns it at GET /api/schema/ws.",
+    epilog="Examples:\n\n\b\n  mixtape schema ws > ws.schema.json\n\n"
+    "Exit status: 0 on success, 2 on bad usage.",
+)
+def show_schema(
+    ctx: typer.Context,
+    name: Annotated[
+        SchemaName,
+        typer.Argument(
+            metavar="NAME",
+            show_default=False,
+            help="what to print the schema of: ws, the messages of /api/events",
+        ),
+    ],
+    verbose: Verbose = 0,
+) -> int:
+    from .interfaces.protocol import ws_schema
+
+    _start(ctx, verbose, needs_gst=False)
+    _write_line(json.dumps(ws_schema(), indent=2))
+    return 0
+
+
 @perf_app.command(
     "compare",
     cls=_Command,
@@ -1261,7 +1294,7 @@ def _notice(text: str) -> None:
         print(text, file=sys.stderr)
 
 
-def _print_json(message: dict[str, Any], *, err: bool = False) -> None:
+def _print_json(message: Any, *, err: bool = False) -> None:
     """Print `message` as one line of JSON, on stdout or with `err` on stderr, at once: a
     program reads it as it comes."""
     from .interfaces.encoding import encode_json  # without PyGObject too

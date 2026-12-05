@@ -1,29 +1,10 @@
 """The `/api/events` WebSocket: the player's events out, commands and sets in.
 
-Server to client, one JSON object per message:
-
-    {"type": "model", "model": {…}}                 first, as `/api/model`
-    {"type": "values", "values": {path: value}}      then every readable property
-    {"type": "graph", "graph": {…}}                 then the graph as `/api/graph`, and whenever
-                                                     the pipeline's shape changes
-    {"type": "history", "history": {…}}             then the history as `/api/history`, and
-                                                     whenever it changes: a change, an undo, a
-                                                     redo
-    {"type": "model", "model", "values"}             the exposed elements changed: `values` has
-                                                     the readable properties of the new ones
-    {"type": "state", "old", "new", "pending"}       the pipeline's state (`void-pending`)
-    {"type": "property", "path", "element", "property", "value"}   (null for a computed one)
-    {"type": "eos"}
-    {"type": "error" | "warning", "source", "message", "debug"}   (an error also once on connect)
-    {"type": "position", "position", "duration"}
-    {"type": "commands", "unavailable": {name: reason}}   the commands that cannot run changed
-    {"type": "reply", "id", "result"}                 or "error": {"status", "detail", "code",
-                                                     "hint"[, "errors"]}, as REST's errors
-
-Client to server:
-
-    {"id": any, "command": name, "args": {…}}         invoke a command
-    {"id": any, "set": {path: value, …}}              set properties in order
+The messages both ways are the models of `interfaces.protocol`: the server sends a snapshot of
+the model, the values, the graph and the history, then one message per event, and a `reply` to
+each of the client's, which runs a command or sets properties in order. A message of the client
+that is not valid JSON or not one of `ClientMessage` gets a 422 error reply that says what is
+wrong with it.
 
 NaN and infinities are sent as null, as REST sends them. A client that stays more than
 `SEND_BUFFER` messages behind for `SEND_GRACE` seconds, or falls `SEND_BYTES` behind, is
@@ -37,12 +18,14 @@ from collections.abc import Awaitable
 from typing import Any
 
 from fastapi import WebSocket
+from pydantic import ValidationError
 from starlette.websockets import WebSocketDisconnect, WebSocketState
 
 from ...exceptions import InvalidValueError, MixTapeError
 from ...player import Player
 from ..encoding import encode_json
 from ..messages import EventEncoder
+from ..protocol import CLIENT_MESSAGE, CommandRequest, ReplyError, ReplyMessage, SetRequest
 from ..values import read_values, set_values
 from .errors import INTERNAL_ERROR, describe_error
 from .security import check_headers
@@ -64,22 +47,39 @@ CLOSE_TIMEOUT = 2.0
 """Seconds to send the close frame: a client that does not read never takes it."""
 
 
+def _request(message: Any) -> CommandRequest | SetRequest:
+    """The client's message as its model. One that is not raises InvalidValueError with
+    pydantic's errors, located in the message: `args`, not `command.args`."""
+    try:
+        return CLIENT_MESSAGE.validate_python(message)
+    except ValidationError as exc:
+        errors: list[dict[str, Any]] = []
+        reasons: list[str] = []
+        for error in exc.errors(include_url=False, include_context=False):
+            loc = error["loc"][1:]  # without the tag of the union, `command` or `set`
+            errors.append({**error, "loc": loc})
+            reasons.append(f"{'.'.join(map(str, loc))}: {error['msg']}" if loc else error["msg"])
+        raise InvalidValueError(f"Invalid message: {'; '.join(reasons)}", errors) from None
+
+
 async def _dispatch(player: Player, message: Any) -> Any:
     """Run a client message and return its result."""
-    if not isinstance(message, dict):
-        raise InvalidValueError("A message must be a JSON object")
-    if "command" in message:
-        name, args = message["command"], message.get("args") or {}
-        if not isinstance(name, str) or not isinstance(args, dict):
-            raise InvalidValueError('"command" must be a name and "args" an object')
-        return await player.invoke(name, **args)
-    if "set" in message:
-        values = message["set"]
-        if not isinstance(values, dict):
-            raise InvalidValueError('"set" must be an object of path: value')
-        await set_values(player, values)
-        return read_values(player, {path: path for path in values})
-    raise InvalidValueError('A message needs "command" or "set"')
+    match _request(message):
+        case CommandRequest(command=name, args=args):
+            return await player.invoke(name, **(args or {}))
+        case SetRequest(set=values):
+            await set_values(player, values)
+            return read_values(player, {path: path for path in values})
+
+
+def _error(exc: Exception) -> ReplyError:
+    """The error of a reply: the body REST would answer with, and its status."""
+    if isinstance(exc, MixTapeError):
+        status, body = describe_error(exc)
+    else:
+        logger.exception("A WebSocket message failed")
+        status, body = 500, INTERNAL_ERROR
+    return ReplyError(status=status, **body)
 
 
 async def serve_events(
@@ -144,25 +144,18 @@ async def serve_events(
     commands: set[asyncio.Task[None]] = set()
 
     async def handle(data: str | bytes) -> None:
-        reply: dict[str, Any] = {"type": "reply", "id": None}
+        request_id = None
         try:
             try:
                 message = json.loads(data)
             except ValueError as exc:
                 raise InvalidValueError(f"Invalid JSON: {exc}") from exc
             if isinstance(message, dict):
-                reply["id"] = message.get("id")
-            reply["result"] = await _dispatch(player, message)
-            text = encode_json(reply)  # a result JSON cannot carry (an object) fails here
+                request_id = message.get("id")
+            result = await _dispatch(player, message)
+            text = encode_json(ReplyMessage(id=request_id, result=result))  # an object fails
         except Exception as exc:
-            reply.pop("result", None)
-            if isinstance(exc, MixTapeError):
-                status, body = describe_error(exc)
-                reply["error"] = {"status": status, **body}
-            else:
-                logger.exception("A WebSocket message failed")
-                reply["error"] = {"status": 500, **INTERNAL_ERROR}
-            text = encode_json(reply)
+            text = encode_json(ReplyMessage(id=request_id, error=_error(exc)))
         # after the events the command published: forward's turn to send them is already due
         await asyncio.sleep(0)
         send(text)

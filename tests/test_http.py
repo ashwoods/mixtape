@@ -27,6 +27,7 @@ from mixtape.exceptions import MixTapeError
 from mixtape.interfaces.http import Listening, create_app, serve
 from mixtape.interfaces.http import ws as ws_module
 from mixtape.interfaces.http.security import allowed_host_names, check_headers
+from mixtape.interfaces.protocol import ws_schema
 from tests.players import Feat, Recorder
 
 PIPELINE = "videotestsrc name=src ! queue name=q ! fakesink name=sink"
@@ -237,6 +238,13 @@ async def test_an_error_has_a_code_and_a_hint(served: Served) -> None:
 
 
 @pytest.mark.asyncio
+async def test_the_schema_of_the_websocket(served: Served) -> None:
+    response = await served.client.get("/api/schema/ws")
+    assert response.status_code == 200
+    assert response.json() == ws_schema()
+
+
+@pytest.mark.asyncio
 async def test_dotted_element_keys(Gst: Any) -> None:
     player = Player.from_description(COLLIDING)
     async with player, serve(player, "127.0.0.1", 0) as listening:
@@ -292,6 +300,9 @@ async def test_websocket(served: Served) -> None:
             reply = (await until(ws, lambda m: m["type"] == "reply"))[-1]
             assert (reply["id"], reply["error"]["status"]) == (request["id"], status)
             assert ("errors" in reply["error"]) == (request["id"] in (3, 6, 7))
+            if request["id"] == 7:  # a bad message says what is wrong
+                detail = 'Invalid message: Must be an object with "command" or "set"'
+                assert reply["error"]["detail"] == detail
         await ws.send("not json")
         reply = (await until(ws, lambda m: m["type"] == "reply"))[-1]
         assert reply["id"] is None and reply["error"]["status"] == 422

@@ -353,6 +353,9 @@ class Player:
         self._watch.disconnect_notify()
         self._watch.disconnect_relinks()
         self._machine.teardown_null(null=null)
+        # what the bus kept is no news for the next setup, and a message of the pipeline's
+        # own would keep it alive: drop it, and what comes, as GstPipeline does in NULL
+        self.bus.set_flushing(True)
         self._detach_features()
         self._machine.reset()
         loop, fd = self._loop, self._bus.release()
@@ -822,7 +825,11 @@ class Player:
         self, message_type: Gst.MessageType, callback: MessageCallback
     ) -> Callable[[], None]:
         """Call `callback(message)` on the loop for bus messages of `message_type`,
-        after the built-in handling. Returns a function that removes it again."""
+        after the built-in handling. Returns a function that removes it again.
+
+        The player watches the readable properties of the exposed elements: their
+        `PROPERTY_NOTIFY` messages are its own, published as `PropertyChanged` events and
+        not passed on, even for a watch of your own of the same property."""
         return self._bus.add_handler(message_type, callback)
 
     def _drain(self) -> None:

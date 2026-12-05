@@ -394,11 +394,14 @@ class StateMachine:
     ) -> None:
         """A change nobody awaits finished: when it went down, do what `set_state` does
         then; the NULL it reached is news only when no change came after it (a later one's
-        bus messages tell its own story, and whether it is live)."""
+        bus messages tell its own story, and whether it is live), or one to NULL did: a stop
+        asked after an error, whose change from NULL publishes nothing."""
         if self._host.loop is not loop or state not in (Gst.State.NULL, Gst.State.READY):
             return
         self._set_eos(False)  # going down flushed the stream, whatever came after
-        if state == Gst.State.NULL and self._changing is call:
+        if state == Gst.State.NULL and (
+            self._changing is call or self._changing_to == Gst.State.NULL
+        ):
             self._live = False
             self._published_null(old)
 

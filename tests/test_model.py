@@ -538,6 +538,21 @@ async def test_property_changed_while_stopped_and_just_before_a_stop(Gst):
 
 
 @pytest.mark.asyncio
+async def test_a_watch_of_your_own_without_the_value_is_passed_on(Gst):
+    async with Player.from_description("videotestsrc name=src ! fakesink") as player:
+        stream = player.events()
+        seen = []
+        player.add_handler(Gst.MessageType.PROPERTY_NOTIFY, seen.append)
+        src = player.pipeline.get_by_name("src")
+        src.add_property_notify_watch("pattern", False)
+        await player.set("src.pattern", "ball")
+        await bounded(player.stop())  # handles the messages on the bus
+        changes = [e for e in queued(stream) if isinstance(e, PropertyChanged)]
+        assert [(e.path, e.value) for e in changes] == [("src.pattern", "ball")]
+        assert [m.parse_property_notify()[2] for m in seen] == [None]
+
+
+@pytest.mark.asyncio
 async def test_property_changed_after_set_and_no_handlers_after_teardown(Gst):
     player = Player.from_description(PIPELINE)
     async with player:

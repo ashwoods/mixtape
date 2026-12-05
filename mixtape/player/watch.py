@@ -229,12 +229,15 @@ class Watcher:
     def property_notify(self, message: Gst.Message) -> bool:
         """On the loop, for a `PROPERTY_NOTIFY` bus message: publish `PropertyChanged` when it
         tells the change of a watched property, and say whether it did: then the message is the
-        player's own, and the bus publishes it no further."""
+        player's own, and the bus publishes it no further. A user's own watch of the same
+        property, with the value, posts the same message, which is taken for the player's."""
         element, name, value = message.parse_property_notify()
         key = self._watched.get(element)
         watched = self._watches.get(element, {}).get(name)
         if key is None or watched is None:
             return False  # not watched, or no longer: removed or unexposed since it was posted
+        if not message.get_structure().has_field("property-value"):
+            return False  # a watch of the user's own, without the value: never the player's
         path = f"{key}.{name}"
         self._host._publish(events.PropertyChanged(path, key, name, watched[1].read(value)))
         return True

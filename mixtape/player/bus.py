@@ -43,7 +43,8 @@ class Bus:
         self._handlers: dict[object, tuple[Gst.MessageType, MessageCallback]] = {}
 
     def attach(self, loop: asyncio.AbstractEventLoop) -> None:
-        """Read the bus on `loop`."""
+        """Read the bus on `loop`, open again after a teardown flushed it."""
+        self._host.bus.set_flushing(False)
         fd = self._host.bus.get_pollfd().fd
         loop.add_reader(fd, self.drain)
         self._fd = fd

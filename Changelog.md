@@ -158,9 +158,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   every buffer, no longer holds that thread until the loop lets go of the GIL: with the loop
   busy for 100 ms at a time, 10 to 40% of the buffers of a 100 fps stream came over 20 ms late,
   now 1 of about 110 at most. The `PropertyChanged` events are the same.
-- The player opens the bus again once the pipeline is in NULL: GStreamer closes it on the way
-  down, and drops what comes until the next start. The messages posted while stopped, a
-  property changed then included, reach the loop and the handlers of `add_handler`.
+  Its `PROPERTY_NOTIFY` messages are not passed on to `add_handler`'s handlers or as `Message`
+  events, nor is one of a watch of your own of the same property, with the value.
+- A stop handles the messages already on the bus before it, which GStreamer drops on the way
+  to NULL: a property set just before is published, and an error or EOS that came is handled.
+  The player opens the bus again once the pipeline is in NULL, as GStreamer closes it until
+  the next start: the messages posted while stopped, a property changed then included, reach
+  the loop and the handlers of `add_handler`.
 
 ### Fixed
 - `play()` returns after the `StateChanged` to `playing` is published, so a WebSocket's reply to

@@ -114,6 +114,18 @@ async def test_a_failed_stop_names_the_element_and_leaves_the_bus_working():
 
 
 @pytest.mark.asyncio
+async def test_a_stop_after_an_error_that_fails_to_stop_says_so():
+    async with Player.from_description("videotestsrc ! pyfaulty name=f mode=stop ! fakesink") as p:
+        await bounded(p.play())
+        error = GLib.Error.new_literal(Gst.StreamError.quark(), "boom", Gst.StreamError.FAILED)
+        p.pipeline.post_message(Gst.Message.new_error(p.pipeline, error, "debug"))
+        with pytest.raises(PlayerSetStateError, match="to null: f failed"):
+            await bounded(p.stop())  # its drain handles the error, whose NULL fails
+        assert p.state == Gst.State.READY
+        p.pipeline.get_by_name("f").props.mode = "none"
+
+
+@pytest.mark.asyncio
 async def test_a_play_right_after_a_failed_stop_gets_its_state(monkeypatch):
     played = threading.Event()
     failed = StateMachine._failed

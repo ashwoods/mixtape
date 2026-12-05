@@ -390,6 +390,23 @@ async def test_a_play_right_after_an_error_wins_over_the_stop_it_queued():
 
 
 @pytest.mark.asyncio
+async def test_a_stop_with_an_error_on_the_bus_ends_in_null():
+    async with Player.from_description("videotestsrc name=src is-live=true ! fakesink") as player:
+        await bounded(player.play())
+        stream = player.events()
+        post_error(player.pipeline)  # still on the bus: the stop handles it first
+        await bounded(player.stop())
+        states = []
+        async for event in stream:
+            if isinstance(event, StateChanged):
+                states.append(event.new)
+            elif isinstance(event, ElementError):
+                break
+        assert player.state == Gst.State.NULL
+        assert states[-1:] == [Gst.State.NULL]  # the error's NULL, as the stop's was one already
+
+
+@pytest.mark.asyncio
 async def test_a_state_on_the_bus_before_a_queued_play_does_not_end_its_wait():
     # a live sink commits PLAYING late: its message came after the play behind the error's NULL
     async with Player.from_description("videotestsrc name=src is-live=true ! fakesink") as player:

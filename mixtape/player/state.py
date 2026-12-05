@@ -194,6 +194,16 @@ class StateMachine:
     async def set_state(self, state: Gst.State) -> Gst.StateChangeReturn:
         """Set the pipeline state, returning once the change is complete."""
         self.raise_if_stuck()  # a refused change changes nothing
+        if state == Gst.State.NULL:
+            # what the bus has now, as if the loop had read it before this call: GstPipeline
+            # flushes it on the way to NULL, a property changed just before (`set`) included
+            changing = self._changing
+            self._host._drain()
+            if self._changing is not changing and self._changing_to == Gst.State.NULL:
+                await self._queued_null()  # an error's NULL, queued by the drain, is the stop
+                self.raise_if_stuck()
+                if self._host.state == Gst.State.NULL:
+                    return Gst.StateChangeReturn.SUCCESS  # else the stop's own fails, and says so
         self._interrupt_waits(state)
         self._target = state
         self._buffering = False  # the caller's state wins over buffering's pause
@@ -298,11 +308,12 @@ class StateMachine:
 
         def change() -> _Changed:
             old, ret = self._host.state, self._host.pipeline.set_state(state)
+            if state == Gst.State.NULL:
+                # GstPipeline flushes the bus for NULL, even when that fails, and drops what
+                # comes after until it starts again: open it again, or the messages of a
+                # change queued after this one, and of a property changed meanwhile, are lost
+                self._host.bus.set_flushing(False)
             if ret == Gst.StateChangeReturn.FAILURE:
-                if state == Gst.State.NULL and self._host.state != Gst.State.NULL:
-                    # GstPipeline flushes it for NULL, even when it fails: open it again before
-                    # a change queued after this one runs, or its messages are lost
-                    self._host.bus.set_flushing(False)
                 _await_retry(self._host.pipeline, self._host.state_timeout)
             return old, ret
 

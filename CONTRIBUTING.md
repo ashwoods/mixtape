@@ -158,6 +158,8 @@ These tests may be flaky:
   `test_generous`.
 - `tests/test_threads.py`: the CPU of the threads adding up to the process's within 25%.
 - `tests/test_failures.py`: the half-second bounds on the loop's answers.
+- `tests/test_model.py::test_property_changes_come_from_a_busy_loop_without_stalling_streaming`:
+  at most 5% of a live stream's buffers coming over 20 ms late while the loop is busy.
 - `tests/test_gst_c_crash.py`: the hang ending within 10 s.
 
 A new test may use the mechanism only for a bound on what the machine's speed decides, never for

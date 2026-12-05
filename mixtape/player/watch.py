@@ -4,7 +4,7 @@ publishes as they change, the links to sometimes pads it makes again, and the po
 import asyncio
 import logging
 from collections.abc import Callable, Iterator
-from typing import Any, Protocol
+from typing import Protocol
 
 import gi
 
@@ -12,7 +12,7 @@ gi.require_version("Gst", "1.0")
 from gi.repository import GObject, Gst
 
 from .. import events
-from ..model import codec_for, exposed_props
+from ..model import Codec, exposed_props
 from ..spec import GraphSpec, PlayerSpec
 from .build import ModelBuilder
 from .util import _retrying
@@ -71,8 +71,9 @@ class Watcher:
         self._model = model  # what it builds again when the exposed elements change
         self._position_task: asyncio.Task[None] | None = None  # while a position stream is open
         self._last_position: tuple[float | None, float | None] | None = None  # the last published
-        self._notify_ids: list[tuple[Gst.Element, int]] = []
-        self._watched: dict[Gst.Element, str] = {}  # the key its notify handlers publish
+        self._watched: dict[Gst.Element, str] = {}  # the key its changes publish
+        # its property watches by property name, and the property's codec
+        self._watches: dict[Gst.Element, dict[str, tuple[int, Codec]]] = {}
         self._shape_ids: dict[Gst.Object, list[int]] = {}  # element and pad handlers
         self._shape_flush: asyncio.TimerHandle | None = None  # a publication on its way
         self._commands_flush: asyncio.Handle | None = None  # a check of the commands on its way
@@ -148,7 +149,11 @@ class Watcher:
     def connect_notify(self) -> None:
         """From `setup` to `teardown`, also for the elements added later (decodebin's children):
         publish `PropertyChanged` for the readable properties of the exposed elements, and
-        `GraphChanged` and `ModelChanged` when the pipeline's shape changes."""
+        `GraphChanged` and `ModelChanged` when the pipeline's shape changes.
+
+        A property is watched with GStreamer's property notify watch: the thread that changes
+        it reads it and posts a bus message, in C, so a streaming thread never waits for the
+        GIL to tell a change. The bus hands those messages to `property_notify` on the loop."""
         self.disconnect_notify()
         for signal, callback in (  # first, so no element is added unseen meanwhile
             ("deep-element-added", self._added),
@@ -170,10 +175,8 @@ class Watcher:
         for handler in self._bin_ids:
             self._host.pipeline.disconnect(handler)
         self._bin_ids.clear()
-        for element, handler in self._notify_ids:
-            element.disconnect(handler)
-        self._notify_ids.clear()
-        self._watched.clear()
+        for element in list(self._watched):
+            self._unwatch(element)
         for gobject, handlers in self._shape_ids.items():
             for handler in handlers:
                 gobject.disconnect(handler)
@@ -205,33 +208,39 @@ class Watcher:
     def _watch(self, element: Gst.Element, key: str | None = None) -> None:
         if self._host.loop is None or not self._model.is_exposed(element):  # torn down meanwhile
             return
-        if any(watched == element for watched, _ in self._notify_ids):
+        if element in self._watched:
             return  # added between connecting deep-element-added and the first walk
         if key is None:  # an element added later: its key is as of now
             key = next((k for k, e in self._host.element_keys().items() if e == element), None)
             if key is None:
                 return  # removed meanwhile
         self._watched[element] = key
-        for ps, _ in exposed_props(element):
-            if ps.flags & GObject.ParamFlags.READABLE:
-                handler = element.connect(f"notify::{ps.name}", self._on_notify, key)
-                self._notify_ids.append((element, handler))
+        self._watches[element] = {  # with the value as the changing thread read it
+            ps.name: (element.add_property_notify_watch(ps.name, True), codec)
+            for ps, codec in exposed_props(element)
+            if ps.flags & GObject.ParamFlags.READABLE
+        }
 
     def _unwatch(self, element: Gst.Element) -> None:
         self._watched.pop(element, None)
-        for entry in [entry for entry in self._notify_ids if entry[0] == element]:
-            element.disconnect(entry[1])
-            self._notify_ids.remove(entry)
+        for watch, _ in self._watches.pop(element, {}).values():
+            element.remove_property_notify_watch(watch)
 
-    def _on_notify(self, element: Gst.Element, ps: Any, key: str) -> None:
-        """On whatever thread changed the property: read it there, publish on the loop."""
-        codec = codec_for(ps)
-        if codec is None:
-            return
-        value = codec.read(element.get_property(ps.name))
-        self._host._call_soon(
-            self._host._publish, events.PropertyChanged(f"{key}.{ps.name}", key, ps.name, value)
-        )
+    def property_notify(self, message: Gst.Message) -> bool:
+        """On the loop, for a `PROPERTY_NOTIFY` bus message: publish `PropertyChanged` when it
+        tells the change of a watched property, and say whether it did: then the message is the
+        player's own, and the bus publishes it no further. A user's own watch of the same
+        property, with the value, posts the same message, which is taken for the player's."""
+        element, name, value = message.parse_property_notify()
+        key = self._watched.get(element)
+        watched = self._watches.get(element, {}).get(name)
+        if key is None or watched is None:
+            return False  # not watched, or no longer: removed or unexposed since it was posted
+        if not message.get_structure().has_field("property-value"):
+            return False  # a watch of the user's own, without the value: never the player's
+        path = f"{key}.{name}"
+        self._host._publish(events.PropertyChanged(path, key, name, watched[1].read(value)))
+        return True
 
     # -- links to sometimes pads: again on every play -- #
 
@@ -339,12 +348,10 @@ class Watcher:
         self._shape_flush = None
         keys = self._host.element_keys()
         for key, element in keys.items():
-            if element in self._watched:  # a namesake came: `q` is `a.q` now
-                if self._watched[element] != key:
-                    self._unwatch(element)
-                    self._watch(element, key)
-            else:  # exposed since, by `expose`; a no-op for one that is not
-                self._watch(element, key)
+            # a namesake came (`q` is `a.q` now), or a new name left it unexposed
+            if self._watched.get(element, key) != key or not self._model.is_exposed(element):
+                self._unwatch(element)
+            self._watch(element, key)  # exposed since, by `expose`; else a no-op
         graph = self._model.graph_of(keys)
         if graph != self._graph_seen:
             self._graph_seen = graph

@@ -90,7 +90,7 @@ from them. Short-lived threads of mixtape's change the state:
 | Thread | Runs | Meets the loop |
 |--------|------|----------------|
 | The asyncio loop | your code, the model, the events, the handlers, the features, the HTTP server | it is the loop |
-| GStreamer's streaming threads | pad probes, signal handlers, property notifications | they hand work over with `call_soon_threadsafe` |
+| GStreamer's streaming threads | pad probes, signal handlers, property notifications | they hand work over with `call_soon_threadsafe`, or post on the bus |
 | A short-lived `mixtape` thread | `set_state`, and sending an EOS | the loop awaits its result |
 
 - **The bus** is read on the loop: the player adds the file descriptor of the bus to the loop as
@@ -98,9 +98,11 @@ from them. Short-lived threads of mixtape's change the state:
   `add_handler` and the waits for a state or an EOS all run on the loop, never on a GStreamer
   thread. The descriptor is one reason mixtape does not run on Windows.
 - **A callback of the pipeline** runs on whatever thread GStreamer calls it from: a pad probe, a
-  signal handler, a `notify::` of a property. The player's own ones only read what changed and pass
-  it to the loop with `call_soon_threadsafe`, so a `PropertyChanged` event is published on the
-  loop although the property changed on a streaming thread.
+  signal handler, a `notify::` of a property. The player's own ones, on the pads and children
+  of the pipeline, only pass what changed to the loop with `call_soon_threadsafe`. It watches the
+  properties without Python: GStreamer reads a changed value on the thread that changed it and
+  posts it on the bus, so a property changed on every buffer never makes a streaming thread
+  wait for the loop, and the `PropertyChanged` event is published on the loop.
 - **A change of state**, and the sending of an EOS, run on a short-lived daemon thread, and the
   loop awaits it (`teardown()`, which is sync, waits for it). A streaming thread that hangs holds the locks of the pipeline, and a call from
   the loop would hang the loop with it; this way Ctrl-C and the other tasks keep working, and
